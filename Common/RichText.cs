@@ -40,6 +40,14 @@ public sealed class RichTextFactory
         return Styled(text, StyleFlags.Code);
     }
 
+    public static MultilineCodeBlock MultilineCode(string code)
+    {
+        return new MultilineCodeBlock
+        {
+            Code = code,
+        };
+    }
+
     public static Href Href(string url, string rt)
     {
         return Href(url, new PlainText
@@ -115,18 +123,11 @@ public sealed class PlainText : IRichTextNode
     public override string ToString() => Text;
 }
 
-public static class ExampleUsage
+public sealed class MultilineCodeBlock : IRichTextNode
 {
+    public required string Code { get; init; }
 
-
-    public static void Test()
-    {
-        _ = RichText.Create($"""
-        Hello this is plain text,
-        Here's a link: {Href("https://example.com", $"{Italic("Hello")} world")}.
-        Here's some text: {Styled("", StyleFlags.Bold | StyleFlags.Italic)} {Bold("bold")} {Code("code")}
-        """);
-    }
+    public override string ToString() => Code;
 }
 
 public readonly struct RichTextBuilder(int len)
@@ -683,14 +684,18 @@ public static class SiblingTracking
 public static class HtmlConverter
 {
     public static string ToHtmlString(
-        this RichText richText)
+        this IRichTextNode richText)
     {
         var visitor = VisitationMap.CreateVisitor();
         visitor.AddOutput();
         visitor.Data.Add(FollowedBySeparatorKey, new());
         visitor.Data.AddSiblingTracking();
+
+        var output = visitor.GetOutput();
+        output.Append("<p>");
         visitor.Visit(richText);
-        return visitor.GetOutput().ToString();
+        output.Append("</p>");
+        return output.ToString();
     }
 
     private sealed class FollowedBySeparatorOutput
@@ -721,6 +726,10 @@ public static class HtmlConverter
             bool isSep = Separators.Contains(t[0]);
             SetFollowedBySep(c, isSep);
             _ = next;
+        })
+        .Override<MultilineCodeBlock>(next => (node, c) =>
+        {
+            SetFollowedBySep(c, true);
         })
         // .OnUnhandled((a, b) =>
         // {
@@ -799,6 +808,14 @@ public static class HtmlConverter
         {
             var sb = c.GetOutput();
             sb.Append($"{new HtmlUnescapedString(node.Text)}");
+            next(node, c);
+        })
+        .Override<MultilineCodeBlock>(next => (node, c) =>
+        {
+            var sb = c.GetOutput();
+            sb.AppendLine("<pre>");
+            sb.AppendLine($"{new HtmlUnescapedString(node.Code)}");
+            sb.AppendLine("</pre>");
             next(node, c);
         })
         .Default<RichText>()
