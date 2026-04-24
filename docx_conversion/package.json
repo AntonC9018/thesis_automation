@@ -1,0 +1,11 @@
+{
+  "type": "module",
+  "dependencies": {
+    "docx-templates": "^4.15.0",
+    "pizzip": "^3.2.0",
+    "yargs": "^18.0.0"
+  },
+  "scripts": {
+    "start": "node index.js"
+  }
+}

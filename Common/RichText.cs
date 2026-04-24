@@ -40,12 +40,20 @@ public sealed class RichTextFactory
         return Styled(text, StyleFlags.Code);
     }
 
-    public static MultilineCodeBlock MultilineCode(string code)
+    public static MultilineCodeBlock MultilineCode(
+        ProgrammingLanguage language,
+        string code)
     {
         return new MultilineCodeBlock
         {
             Code = code,
+            Language = language,
         };
+    }
+
+    public static MultilineCodeBlock MultilineCode(string code)
+    {
+        return MultilineCode(ProgrammingLanguage.None, code);
     }
 
     public static Href Href(string url, string rt)
@@ -123,9 +131,17 @@ public sealed class PlainText : IRichTextNode
     public override string ToString() => Text;
 }
 
+public enum ProgrammingLanguage
+{
+    None,
+    CSharp,
+    CPP,
+}
+
 public sealed class MultilineCodeBlock : IRichTextNode
 {
     public required string Code { get; init; }
+    public required ProgrammingLanguage Language { get; init; }
 
     public override string ToString() => Code;
 }
@@ -692,9 +708,9 @@ public static class HtmlConverter
         visitor.Data.AddSiblingTracking();
 
         var output = visitor.GetOutput();
-        output.Append("<p>");
+        // output.Append("<p>");
         visitor.Visit(richText);
-        output.Append("</p>");
+        // output.Append("</p>");
         return output.ToString();
     }
 
@@ -730,6 +746,8 @@ public static class HtmlConverter
         .Override<MultilineCodeBlock>(next => (node, c) =>
         {
             SetFollowedBySep(c, true);
+            _ = next;
+            _ = node;
         })
         // .OnUnhandled((a, b) =>
         // {
@@ -826,7 +844,12 @@ public static class HtmlConverter
 public readonly record struct HtmlUnescapedString : ISpanFormattable
 {
     private readonly string _i;
-    public HtmlUnescapedString(string value) => _i = WebUtility.HtmlEncode(value);
+    public HtmlUnescapedString(string value)
+    {
+        const char nonBreakingSpace = '\u00A0';
+        var x = value.Replace(' ', nonBreakingSpace);
+        _i = WebUtility.HtmlEncode(x);
+    }
 
     public override string ToString() => $"{this}";
     public string ToString(string? format, IFormatProvider? formatProvider) => $"{this}";
@@ -844,5 +867,104 @@ public readonly record struct HtmlUnescapedString : ISpanFormattable
         }
         charsWritten = 0;
         return false;
+    }
+}
+
+public static class MarkdownConverter
+{
+    public static string ToMarkdownString(
+        this IRichTextNode richText)
+    {
+        var visitor = VisitationMap.CreateVisitor();
+        visitor.AddOutput();
+        visitor.Visit(richText);
+        return visitor.GetOutput().ToString();
+    }
+
+    private static readonly RichTextVisitationMap VisitationMap = RichTextVisitorDefaults.CreateBuilder()
+        .Override<Href>(next => (node, c) =>
+        {
+            var sb = c.GetOutput();
+            sb.Append("[");
+            next(node, c);
+            var str = node.Url.ToString();
+            sb.Append($"]({str})");
+        })
+        .Override<StyledText>(next => (node, c) =>
+        {
+            var sb = c.GetOutput();
+
+            void InsertChars(bool reverse)
+            {
+                var chars = new (StyleFlags Flag, string Label)[]
+                {
+                    (StyleFlags.Bold, "**"),
+                    // Might fail, consider verb||
+                    (StyleFlags.Italic, "*"),
+                    (StyleFlags.Code, "`"),
+                };
+                if (reverse)
+                {
+                    Array.Reverse(chars);
+                }
+                foreach (var x in chars)
+                {
+                    if (node.Style.HasFlag(x.Flag))
+                    {
+                        sb.Append(x.Label);
+                    }
+                }
+            }
+
+            InsertChars(reverse: false);
+            // TODO: escape
+            AppendEscapedString(sb, node.Text);
+            next(node, c);
+            InsertChars(reverse: true);
+        })
+        .Override<PlainText>(next => (node, c) =>
+        {
+            var sb = c.GetOutput();
+            AppendEscapedString(sb, node.Text);
+            next(node, c);
+        })
+        .Override<MultilineCodeBlock>(next => (node, c) =>
+        {
+            var sb = c.GetOutput();
+            sb.AppendLine("```");
+            AppendEscapedString(sb, node.Code);
+            sb.AppendLine("```");
+            next(node, c);
+        })
+        .Default<RichText>()
+        .Build();
+
+    private static readonly SearchValues<char> _escapedChars = SearchValues.Create(@"\`*_{}[]()#+-.!|>");
+    private static void AppendEscapedString(StringBuilder sb, ReadOnlySpan<char> str)
+    {
+        var current = str;
+        while (true)
+        {
+            // if (current.Length == 0)
+            // {
+            //     break;
+            // }
+
+            var until = current.IndexOfAny(_escapedChars);
+            if (until == -1)
+            {
+                sb.Append(current);
+                break;
+            }
+
+            var part = current[.. until];
+            sb.Append(part);
+
+            const char escapeChar = '\\';
+            sb.Append(escapeChar);
+            sb.Append(current[until]);
+
+            current = current[(until + 1) ..];
+        }
     }
 }
