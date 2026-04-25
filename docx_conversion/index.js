@@ -32,7 +32,7 @@ process.stdin.on("data", (chunk) => {
 process.stdin.on("end", async () => {
     let renderData;
 
-    console.error(inputData);
+    console.log(inputData);
 
     try {
         renderData = JSON.parse(inputData);
