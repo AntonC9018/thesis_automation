@@ -38,6 +38,11 @@ public sealed class RichTextFactory
         return Styled(text, StyleFlags.Code);
     }
 
+    public static StyledText Formula(string text)
+    {
+        return Styled(text, StyleFlags.Code);
+    }
+
     public static MultilineCodeBlock MultilineCode(
         ProgrammingLanguage language,
         string code)
