@@ -13,9 +13,6 @@
         </AssemblyAttribute>
     </ItemGroup>
 
-    <PropertyGroup>
-        <ExtensionsVersion>9.0.10</ExtensionsVersion>
-    </PropertyGroup>
     <ItemGroup Condition="'$(IncludeUserSecrets)' == 'true'">
         <DotNetCliToolReference Include="Microsoft.Extensions.SecretManager.Tools" Version="2.0.0" />
         <PackageReference Include="Microsoft.Extensions.Configuration.UserSecrets" Version="$(ExtensionsVersion)" />

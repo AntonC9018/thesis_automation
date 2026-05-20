@@ -6,4 +6,7 @@
         <Nullable>enable</Nullable>
         <RootPath>$(MSBuildThisFileDirectory)</RootPath>
     </PropertyGroup>
+    <PropertyGroup>
+        <ExtensionsVersion>10.0.8</ExtensionsVersion>
+    </PropertyGroup>
 </Project>
