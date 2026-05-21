@@ -3,8 +3,6 @@ using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.Diagnostics.Contracts;
 using System.Text;
-using System.Text.Json;
-using System.Text.Json.Serialization;
 
 namespace ScheduleLib.Helper;
 
@@ -14,10 +12,10 @@ public record struct EnumBitArray<T> : IEnumerable<T>
     [DebuggerStepThrough]
     static EnumBitArray()
     {
-        UnsizedBitArray32.ValidateLen(_Length);
+        UnsizedBitArray64.ValidateLen(_Length);
     }
 
-    private UnsizedBitArray32 _impl;
+    private UnsizedBitArray64 _impl;
 
     [DebuggerStepThrough]
     public EnumBitArray() : this(impl: default)
@@ -25,7 +23,7 @@ public record struct EnumBitArray<T> : IEnumerable<T>
     }
 
     [DebuggerStepThrough]
-    public EnumBitArray(UnsizedBitArray32 impl)
+    public EnumBitArray(UnsizedBitArray64 impl)
     {
         Debug.Assert(impl.WithShrunkLen(_Length).AsUnsized() == impl);
         _impl = impl;
@@ -37,9 +35,9 @@ public record struct EnumBitArray<T> : IEnumerable<T>
         this = From(values);
     }
 
-    public readonly UnsizedBitArray32 AsUnsized() => _impl;
+    public readonly UnsizedBitArray64 AsUnsized() => _impl;
 
-    public static EnumBitArray<T> Create(BitArray32 impl)
+    public static EnumBitArray<T> Create(BitArray64 impl)
     {
         Debug.Assert(impl.Len == _Length);
         return new(impl.AsUnsized());
@@ -51,16 +49,16 @@ public record struct EnumBitArray<T> : IEnumerable<T>
     {
         get
         {
-            var t = UnsizedBitArray32.AllSet(EnumMembers<T>.Count);
+            var t = UnsizedBitArray64.AllSet(EnumMembers<T>.Count);
             return new(t);
         }
     }
 
     private static int _Length => EnumMembers<T>.Count;
     [UnscopedRef]
-    private SizedBitArray32Ref SizedImplMut => _impl.AsFixedSizeRef(_Length);
+    private SizedBitArray64Ref SizedImplMut => _impl.AsFixedSizeRef(_Length);
     [Pure]
-    private readonly BitArray32 SizedImpl => _impl.WithFixedSize(_Length);
+    private readonly BitArray64 SizedImpl => _impl.WithFixedSize(_Length);
 
     public void Set(T index, bool value)
     {
@@ -178,7 +176,7 @@ public record struct EnumBitArray<T> : IEnumerable<T>
     public readonly SetEnumValuesEnumerable SetValues() => new(_impl.Bits);
 
     [Pure]
-    public readonly uint Bits => _impl.Bits;
+    public readonly ulong Bits => _impl.Bits;
     [Pure]
     public readonly bool IsEmpty => _impl.IsEmpty;
 
@@ -187,9 +185,9 @@ public record struct EnumBitArray<T> : IEnumerable<T>
 
     public readonly struct SetEnumValuesEnumerable : IEnumerable<T>
     {
-        private readonly SetBitIndicesEnumerable _e;
+        private readonly SetBitIndicesEnumerable64 _e;
 
-        public SetEnumValuesEnumerable(uint bits) => _e = new(bits);
+        public SetEnumValuesEnumerable(ulong bits) => _e = new(bits);
         public SetEnumValuesEnumerator GetEnumerator() => new(_e.GetEnumerator());
         IEnumerator<T> IEnumerable<T>.GetEnumerator() => GetEnumerator();
         IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
@@ -199,9 +197,9 @@ public record struct EnumBitArray<T> : IEnumerable<T>
 
     public struct SetEnumValuesEnumerator : IEnumerator<T>
     {
-        private SetBitIndicesEnumerator _inner;
+        private SetBitIndicesEnumerator64 _inner;
 
-        public SetEnumValuesEnumerator(SetBitIndicesEnumerator x) => _inner = x;
+        public SetEnumValuesEnumerator(SetBitIndicesEnumerator64 x) => _inner = x;
         public bool MoveNext() => _inner.MoveNext();
         [Pure]
         public readonly T Current => EnumMembers<T>.EnumFromOffset(_inner.Current);
