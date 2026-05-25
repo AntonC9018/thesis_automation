@@ -1,6 +1,7 @@
 using System.Buffers;
 using System.Diagnostics;
 using System.Net;
+using System.Text;
 
 namespace Common;
 
@@ -118,6 +119,8 @@ public static class HtmlConverter
                     {
                         sb.Append(' ');
                     }
+                    // Restore previous action
+                    c.Data.Action = VisitationAction.Recurse;
                 }
 
                 foreach (var x in tags.Reverse())
