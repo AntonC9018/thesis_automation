@@ -2,7 +2,6 @@ using System.Collections;
 using System.Collections.Frozen;
 using System.Collections.Immutable;
 using System.Diagnostics.CodeAnalysis;
-using System.Net;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
@@ -10,16 +9,26 @@ using System.Text;
 
 namespace Common;
 
-using static RichTextFactory;
-
 public sealed class RichTextFactory
 {
+    public static IRichTextNode Create(RichTextInterpolatedStringHandler h)
+    {
+        return h.Build();
+    }
+
     public static StyledText Styled(string text, StyleFlags flags)
     {
         return new()
         {
             Text = text,
             Style = flags,
+        };
+    }
+    public static PlainText Text(string text)
+    {
+        return new PlainText
+        {
+            Text = text,
         };
     }
 
@@ -228,8 +237,9 @@ public sealed class RichTextVisitationMapBuilder
         public List<Delegate> List = new(1);
     }
 
+    private bool _wrapUnhanldedInEach = false;
     private DefaultVisit? _unhandled = null;
-    private Visit? _each = null;
+    private List<Visit>? _each = null;
     private readonly Dictionary<Type, Impl> _impls;
 
     public RichTextVisitationMapBuilder(RichTextVisitationMapBuilder other)
@@ -267,6 +277,18 @@ public sealed class RichTextVisitationMapBuilder
         return this;
     }
 
+    public RichTextVisitationMapBuilder IgnoreUnhandled()
+    {
+        _unhandled = (_, _) => {};
+        return this;
+    }
+
+    public RichTextVisitationMapBuilder WrapUnhandled(bool value = true)
+    {
+        _wrapUnhanldedInEach = value;
+        return this;
+    }
+
     public RichTextVisitationMapBuilder SetDefault<T>(DefaultVisit<T> func)
     {
         var x = GetOrAdd<T>();
@@ -301,7 +323,8 @@ public sealed class RichTextVisitationMapBuilder
 
     public RichTextVisitationMapBuilder Each(Visit func)
     {
-        _each = func;
+        _each ??= new();
+        _each.Add(func);
         return this;
     }
 
@@ -314,6 +337,10 @@ public sealed class RichTextVisitationMapBuilder
             _ = b;
             throw new InvalidOperationException($"Unhandled type {a.GetType()}");
         });
+        if (_wrapUnhanldedInEach)
+        {
+            unhandled = WrapWithEach(unhandled);
+        }
         return new(unhandled, Ret().ToFrozenDictionary());
 
         IEnumerable<KeyValuePair<Type, RichTextVisitationMap.Impl>> Ret()
@@ -324,18 +351,22 @@ public sealed class RichTextVisitationMapBuilder
                     .MakeGenericMethod(type)
                     .CreateDelegate<Func<Impl, RichTextVisitationMap.Impl>>(this);
                 var handler = factory(list);
-                // Do it like this for now.
-                if (_each is { } each)
-                {
-                    var prev = handler.Visit;
-                    handler = handler with
-                    {
-                        Visit = each(prev),
-                    };
-                }
                 yield return new(type, handler);
             }
         }
+    }
+
+    private DefaultVisit WrapWithEach(DefaultVisit x)
+    {
+        if (_each is { } each)
+        {
+            for (int i = each.Count - 1; i >= 0; i--)
+            {
+                var e = each[i];
+                x = e(x);
+            }
+        }
+        return x;
     }
 
     private RichTextVisitationMap.Impl HandleList<T>(Impl list)
@@ -388,8 +419,12 @@ public sealed class RichTextVisitationMapBuilder
             var t = (Visit<T>) x;
             current = t(current);
         }
+
+        DefaultVisit untypedVisit = (a, b) => current((T) a, b);
+        untypedVisit = WrapWithEach(untypedVisit);
+
         return new(
-            Visit: (a, b) => current((T) a, b),
+            Visit: untypedVisit,
             GetChildren: getChildrenRet);
     }
 

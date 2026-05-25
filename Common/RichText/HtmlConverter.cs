@@ -88,8 +88,8 @@ public static class HtmlConverter
 
             InsertBegin();
             sb.Append($"{new HtmlUnescapedString(node.Text)}");
-            next(node, c);
             InsertEnd();
+            next(node, c);
             return;
 
             void InsertBegin()
