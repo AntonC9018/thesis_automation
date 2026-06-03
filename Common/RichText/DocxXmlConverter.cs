@@ -124,7 +124,8 @@ public static class DocxConverter
         WriteRPr(w, style, c.Data.Get(CodeStyleIdKey));
         w.WStartElement("t");
         w.WriteAttributeString("xml", "space", "http://www.w3.org/XML/1998/namespace", "preserve");
-        w.WriteString(text);
+        var clean = text.Replace("\r\n", " ").Replace("\n", " ");
+        w.WriteString(clean);
         w.WriteEndElement(); // w:t
         w.WriteEndElement(); // w:r
     }
