@@ -22,10 +22,19 @@ public static class DocxConverter
             => w.WriteStartElement("w", localName, WordNs);
 
         private void WAttributeString(string localName, string? value)
-            => w.WriteAttributeString("w", localName, WordNs, value);
+        {
+            w.WriteAttributeString("w", localName, WordNs, value);
+        }
 
         private void WElementString(string localName, string? value = null)
-            => w.WriteElementString("w", localName, WordNs, value);
+        {
+            w.WStartElement(localName);
+            if (value != null)
+            {
+                w.WAttributeString("val", value);
+            }
+            w.WriteEndElement();
+        }
     }
 
     private static readonly Key<string> CodeStyleIdKey = new(new("CodeStyleId"));
@@ -77,13 +86,6 @@ public static class DocxConverter
     private static XmlWriter GetWriter(this RichTextVisitor visitor)
         => visitor.Data.Get(WriterKey);
 
-    private static void WriteRStyle(XmlWriter w, string val)
-    {
-        w.WStartElement("rStyle");
-        w.WAttributeString("val", val);
-        w.WriteEndElement();
-    }
-
     private static void WriteRPr(
         XmlWriter w,
         StyleFlags style,
@@ -93,25 +95,23 @@ public static class DocxConverter
 
         w.WStartElement("rPr");
 
-        if (style.HasFlag(StyleFlags.Bold) && style.HasFlag(StyleFlags.Italic))
-        {
-            w.WElementString("b");
-            w.WElementString("i");
-            w.WElementString("iCs");
-        }
-        else if (style.HasFlag(StyleFlags.Bold))
+        if (style.HasFlag(StyleFlags.Bold))
         {
             w.WElementString("b");
         }
-        else if (style.HasFlag(StyleFlags.Italic))
+        if (style.HasFlag(StyleFlags.Italic))
         {
             w.WElementString("i");
             w.WElementString("iCs");
         }
-        if (style.HasFlag(StyleFlags.Code)
+        if ((style & (StyleFlags.Code | StyleFlags.Formula)) != 0
             && codeStyleId != null)
         {
-            WriteRStyle(w, codeStyleId);
+            w.WElementString("rStyle", codeStyleId);
+        }
+        if (style.HasFlag(StyleFlags.Caps))
+        {
+            w.WElementString("caps", "true");
         }
 
         w.WriteEndElement(); // w:rPr

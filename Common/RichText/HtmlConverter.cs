@@ -85,6 +85,9 @@ public static class HtmlConverter
                 // Might fail, consider verb||
                 (Flag: StyleFlags.Italic, "i"),
                 (Flag: StyleFlags.Code, "code"),
+                (Flag: StyleFlags.Formula, "code"),
+                // TODO: <p style="text-transform: uppercase;">
+                (Flag: StyleFlags.Caps, "b"),
             };
 
             InsertBegin();

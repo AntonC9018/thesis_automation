@@ -49,7 +49,12 @@ public sealed class RichTextFactory
 
     public static StyledText Formula(string text)
     {
-        return Styled(text, StyleFlags.Code);
+        return Styled(text, StyleFlags.Formula);
+    }
+
+    public static StyledText Caps(string text)
+    {
+        return Styled(text, StyleFlags.Caps);
     }
 
     public static MultilineCodeBlock MultilineCode(
@@ -106,6 +111,8 @@ public enum StyleFlags
     Italic = 1 << 0,
     Bold = 1 << 1,
     Code = 1 << 2,
+    Formula = 1 << 3,
+    Caps = 1 << 4,
 }
 
 public sealed class StyledText : IRichTextNode
@@ -208,6 +215,11 @@ public readonly struct RichTextInterpolatedStringHandler
         {
             Text = s,
         });
+    }
+
+    public void AppendFormatted(string s)
+    {
+        AppendLiteral(s);
     }
 
     public void AppendFormatted(IRichTextNode rt)

@@ -35,6 +35,10 @@ public static class MarkdownConverter
                     // Might fail, consider verb||
                     (StyleFlags.Italic, "*"),
                     (StyleFlags.Code, "`"),
+                    // TODO: $` `$
+                    (StyleFlags.Formula, "`"),
+                    // TODO:
+                    (StyleFlags.Caps, "**"),
                 };
                 if (reverse)
                 {
