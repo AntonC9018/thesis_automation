@@ -1,7 +1,8 @@
 using System.Diagnostics;
 using System.Text;
+using ScheduleLib;
 
-namespace ScheduleLib.Parsing;
+namespace SimpleName;
 
 public struct NameToStringParams()
 {

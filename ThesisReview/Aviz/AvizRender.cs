@@ -6,7 +6,7 @@ using Common;
 using DocxConversion;
 using Word = Microsoft.Office.Interop.Word;
 using ScheduleLib.Helper;
-using ScheduleLib.Parsing;
+using SimpleName;
 using UniversityModels;
 
 namespace Aviz;

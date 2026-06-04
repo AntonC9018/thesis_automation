@@ -1,6 +1,6 @@
 using System.Diagnostics.CodeAnalysis;
 using Common;
-using ScheduleLib.Parsing;
+using SimpleName;
 using UniversityModels;
 
 namespace Aviz;

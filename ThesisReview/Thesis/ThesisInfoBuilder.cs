@@ -1,5 +1,5 @@
 using ScheduleLib.Helper;
-using ScheduleLib.Parsing;
+using SimpleName;
 using UniversityModels;
 
 public sealed class ThesisInfoBuilder(ThesisInfoBuilderModel model) : IValidate

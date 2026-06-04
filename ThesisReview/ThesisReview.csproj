@@ -13,4 +13,16 @@
         <PackageReference Include="MSOfficeCore.Interop" Version="15.0.2" />
     </ItemGroup>
 
+    <ItemGroup>
+      <None Update="data\aviz_template_ru.docx">
+        <CopyToOutputDirectory>Always</CopyToOutputDirectory>
+      </None>
+      <None Update="data\formular.docx">
+        <CopyToOutputDirectory>Always</CopyToOutputDirectory>
+      </None>
+      <None Update=".gitignore">
+        <CopyToOutputDirectory>Always</CopyToOutputDirectory>
+      </None>
+    </ItemGroup>
+
 </Project>

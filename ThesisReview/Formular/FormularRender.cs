@@ -1,6 +1,6 @@
 using DocxConversion;
 using ScheduleLib.Helper;
-using ScheduleLib.Parsing;
+using SimpleName;
 using System.Globalization;
 using System.Text;
 using ScheduleLib;

@@ -1,4 +1,4 @@
-namespace ScheduleLib.Parsing;
+namespace SimpleName;
 
 public static class NameConstants
 {
