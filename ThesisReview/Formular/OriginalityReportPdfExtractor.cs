@@ -23,11 +23,20 @@ public static class OriginalityReportPdfExtractor
     {
         ArgumentNullException.ThrowIfNull(page);
 
-        var lines = ExtractLines(page);
-        return OriginalityReportParser.Parse(lines);
+        var wordLines = ExtractWordLines(page);
+        var lines = ToTextLines(wordLines);
+        var author = ExtractAuthor(wordLines);
+        return OriginalityReportParser.Parse(
+            lines: lines,
+            author: author);
     }
 
     internal static IReadOnlyList<string> ExtractLines(Page page)
+    {
+        return ToTextLines(ExtractWordLines(page));
+    }
+
+    private static IReadOnlyList<WordLine> ExtractWordLines(Page page)
     {
         var words = page
             .GetWords(NearestNeighbourWordExtractor.Instance)
@@ -58,9 +67,91 @@ public static class OriginalityReportPdfExtractor
 
         return lines
             .OrderByDescending(x => x.CenterY)
+            .ToArray();
+    }
+
+    private static IReadOnlyList<string> ToTextLines(IReadOnlyList<WordLine> wordLines)
+    {
+        return wordLines
             .Select(x => x.Text)
             .Where(x => !string.IsNullOrWhiteSpace(x))
             .ToArray();
+    }
+
+    private static string ExtractAuthor(IReadOnlyList<WordLine> lines)
+    {
+        for (var i = 0; i < lines.Count; i++)
+        {
+            var labelLine = lines[i];
+            var authorLabel = labelLine.Words.FirstOrDefault(IsAuthorLabel);
+            if (authorLabel is null)
+            {
+                continue;
+            }
+
+            var coordinatorLabel = labelLine.Words
+                .Where(word => word.BoundingBox.Left > authorLabel.BoundingBox.Left)
+                .Where(IsAuthorColumnRightBoundary)
+                .OrderBy(word => word.BoundingBox.Left)
+                .FirstOrDefault();
+            var rightBoundary = coordinatorLabel is null
+                ? double.MaxValue
+                : (authorLabel.BoundingBox.Centroid.X + coordinatorLabel.BoundingBox.Centroid.X) / 2;
+
+            for (var valueLineIndex = i + 1; valueLineIndex < Math.Min(lines.Count, i + 4); valueLineIndex++)
+            {
+                var valueLine = lines[valueLineIndex];
+                var authorWords = valueLine.Words
+                    .Where(word => word.BoundingBox.Centroid.X < rightBoundary)
+                    .OrderBy(word => word.BoundingBox.Left)
+                    .Select(word => word.Text)
+                    .ToArray();
+                if (authorWords.Length > 0)
+                {
+                    return string.Join(" ", authorWords).Trim();
+                }
+            }
+        }
+
+        throw new InvalidDataException("Could not find the report author.");
+    }
+
+    private static bool IsAuthorLabel(Word word)
+    {
+        return IsNormalizedWord(
+            word: word,
+            values: ["autor", "author"]);
+    }
+
+    private static bool IsAuthorColumnRightBoundary(Word word)
+    {
+        return IsNormalizedWord(
+            word: word,
+            values: ["coordonator", "supervisor"]);
+    }
+
+    private static bool IsNormalizedWord(
+        Word word,
+        IReadOnlyCollection<string> values)
+    {
+        var normalized = NormalizeWord(word.Text);
+        return values.Contains(normalized, StringComparer.Ordinal);
+    }
+
+    private static string NormalizeWord(string value)
+    {
+        var normalized = value.Normalize(NormalizationForm.FormD);
+        var sb = new StringBuilder(normalized.Length);
+        foreach (var c in normalized)
+        {
+            if (CharUnicodeInfo.GetUnicodeCategory(c) != UnicodeCategory.NonSpacingMark
+                && char.IsLetter(c))
+            {
+                sb.Append(char.ToLowerInvariant(c));
+            }
+        }
+
+        return sb.ToString();
     }
 
     private static double CalculateLineTolerance(List<Word> words)
@@ -85,6 +176,8 @@ public static class OriginalityReportPdfExtractor
 
         public double CenterY { get; private set; } = centerY;
 
+        public IReadOnlyList<Word> Words => _words;
+
         public string Text => string.Join(
             " ",
             _words
@@ -100,6 +193,7 @@ public static class OriginalityReportPdfExtractor
 }
 
 public sealed record OriginalityReportExtraction(
+    string Author,
     DateOnly ReportDate,
     string? InternalRegistrationNumber,
     string DocumentId,
@@ -144,7 +238,9 @@ internal static class OriginalityReportParser
     private static readonly Regex IntegerRegex = new(@"\b\d+\b", RegexOptions.Compiled);
     private static readonly Regex PercentRegex = new(@"\b\d+(?:[.,]\d+)?\s*%", RegexOptions.Compiled);
 
-    public static OriginalityReportExtraction Parse(IReadOnlyList<string> lines)
+    public static OriginalityReportExtraction Parse(
+        IReadOnlyList<string> lines,
+        string author)
     {
         if (lines.Count == 0)
         {
@@ -170,6 +266,7 @@ internal static class OriginalityReportParser
         });
 
         return new OriginalityReportExtraction(
+            Author: author,
             ReportDate: reportDate.Value,
             InternalRegistrationNumber: null,
             DocumentId: documentId,
