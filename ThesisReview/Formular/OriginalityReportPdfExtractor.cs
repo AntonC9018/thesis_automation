@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
+using ScheduleLib.Helper;
 using UglyToad.PdfPig;
 using UglyToad.PdfPig.Content;
 using UglyToad.PdfPig.DocumentLayoutAnalysis.WordExtractor;
@@ -116,32 +117,25 @@ public sealed record OriginalityReportExtraction(
         }
 
         formular.ReportDocumentId(DocumentId);
-        formular.SimilarityCoefficient1(
-            SimilarityCoefficient1.InitialValue,
-            SimilarityCoefficient1.FinalValue);
-        formular.SimilarityCoefficient2(
-            SimilarityCoefficient2.InitialValue,
-            SimilarityCoefficient2.FinalValue);
-        formular.CitCoefficient(
-            CitCoefficient.InitialValue,
-            CitCoefficient.FinalValue);
-        formular.TechnicalWarnings(
-            TechnicalWarnings.ForeignAlphabetCharacters,
-            TechnicalWarnings.Extensions,
-            TechnicalWarnings.MicroSpaces,
-            TechnicalWarnings.WhiteCharacters,
-            TechnicalWarnings.Other);
+
+        Action<SimilarityCoefficientExtraction, SimilarityCoefficientBuilderModel> f = (state, model) =>
+        {
+            model.InitialValue = state.InitialValue;
+            model.FinalValue = state.FinalValue;
+        };
+        formular.SimilarityCoefficient1(SimilarityCoefficient1, f);
+        formular.SimilarityCoefficient2(SimilarityCoefficient2, f);
+        formular.CitCoefficient(CitCoefficient, f);
+        formular.TechnicalWarnings(TechnicalWarnings, (state, model) =>
+        {
+            state.Values.CopyTo(model);
+        });
     }
 }
 
 public sealed record SimilarityCoefficientExtraction(string InitialValue, string FinalValue);
 
-public sealed record TechnicalWarningsExtraction(
-    int ForeignAlphabetCharacters,
-    int Extensions,
-    int MicroSpaces,
-    int WhiteCharacters,
-    int Other);
+public readonly record struct TechnicalWarningsExtraction(OneForEachEnumMemberArray<TechnicalWarningType, int> Values);
 
 internal static class OriginalityReportParser
 {
@@ -166,12 +160,14 @@ internal static class OriginalityReportParser
         var coefficients = ParseCoefficients(similarityText);
 
         var warningLines = SliceLines(lines, "Avertismente", "Surse");
-        var warnings = new TechnicalWarningsExtraction(
-            ForeignAlphabetCharacters: ParseWarning(warningLines, "caractere din alte alfabete"),
-            Extensions: ParseWarning(warningLines, "extinderi"),
-            MicroSpaces: ParseWarning(warningLines, "micro spatii"),
-            WhiteCharacters: ParseWarning(warningLines, "caractere albe"),
-            Other: ParseWarning(warningLines, "parafrazari", "smartmarks"));
+        var warnings = new TechnicalWarningsExtraction(new()
+        {
+            [TechnicalWarningType.ForeignAlphabetCharacters] = ParseWarning(warningLines, "caractere din alte alfabete"),
+            [TechnicalWarningType.Extensions] = ParseWarning(warningLines, "extinderi"),
+            [TechnicalWarningType.MicroSpaces] = ParseWarning(warningLines, "micro spatii"),
+            [TechnicalWarningType.WhiteCharacters] = ParseWarning(warningLines, "caractere albe"),
+            [TechnicalWarningType.Other] = ParseWarning(warningLines, "parafrazari", "smartmarks"),
+        });
 
         return new OriginalityReportExtraction(
             ReportDate: reportDate.Value,

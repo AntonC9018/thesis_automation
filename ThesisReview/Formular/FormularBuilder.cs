@@ -16,6 +16,19 @@ public sealed class FormularBuilder(FormularBuilderModel model) : IValidate
     {
         var m = Model;
         _ = m;
+        h.MissingCheck(m.OriginalityReport.CitCoefficient.FinalValue);
+        h.MissingCheck(m.OriginalityReport.CitCoefficient.InitialValue);
+        h.MissingCheck(m.OriginalityReport.SimilarityCoefficient1.FinalValue);
+        h.MissingCheck(m.OriginalityReport.SimilarityCoefficient1.InitialValue);
+
+        var tw = m.OriginalityReport.TechnicalWarnings;
+        foreach (var x in tw)
+        {
+            if (x.Value == -1)
+            {
+                h.AddMissing($"OriginalityReport.TechnicalWarnings[{x.Value}]");
+            }
+        }
     }
 }
 
@@ -36,22 +49,29 @@ public sealed class OriginalityReportBuilderModel
     public SimilarityCoefficientBuilderModel SimilarityCoefficient1 { get; } = new();
     public SimilarityCoefficientBuilderModel SimilarityCoefficient2 { get; } = new();
     public SimilarityCoefficientBuilderModel CitCoefficient { get; } = new();
-    public TechnicalWarningsBuilderModel TechnicalWarnings { get; } = new();
+    public OneForEachEnumMemberArray<TechnicalWarningType, int> TechnicalWarnings { get; } = CreateWarnings();
+
+    private static OneForEachEnumMemberArray<TechnicalWarningType, int> CreateWarnings()
+    {
+        var ret = OneForEach.Enum<TechnicalWarningType>().CreateArray<int>();
+        Array.Fill(ret.Storage, -1);
+        return ret;
+    }
+}
+
+public enum TechnicalWarningType
+{
+    ForeignAlphabetCharacters,
+    Extensions,
+    MicroSpaces,
+    WhiteCharacters,
+    Other,
 }
 
 public sealed class SimilarityCoefficientBuilderModel
 {
     public string? InitialValue { get; set; }
     public string? FinalValue { get; set; }
-}
-
-public sealed class TechnicalWarningsBuilderModel
-{
-    public int? ForeignAlphabetCharacters { get; set; }
-    public int? Extensions { get; set; }
-    public int? MicroSpaces { get; set; }
-    public int? WhiteCharacters { get; set; }
-    public int? Other { get; set; }
 }
 
 public enum OriginalityReviewMode
@@ -110,52 +130,60 @@ public static class FormularBuilderExtensions
             builder.Model.OriginalityReport.DocumentId = documentId;
         }
 
-        public void SimilarityCoefficient1(string initialValue, string? finalValue = null)
+        public void SimilarityCoefficient1<TState>(TState state, Action<TState, SimilarityCoefficientBuilderModel> configure)
         {
-            SetCoefficient(
-                builder.Model.OriginalityReport.SimilarityCoefficient1,
-                initialValue,
-                finalValue);
+            configure(state, builder.Model.OriginalityReport.SimilarityCoefficient1);
         }
 
-        public void SimilarityCoefficient2(string initialValue, string? finalValue = null)
+        public void SimilarityCoefficient1(Action<SimilarityCoefficientBuilderModel> configure)
         {
-            SetCoefficient(
-                builder.Model.OriginalityReport.SimilarityCoefficient2,
-                initialValue,
-                finalValue);
+            builder.SimilarityCoefficient1(0, (x, model) =>
+            {
+                _ = x;
+                configure(model);
+            });
         }
 
-        public void CitCoefficient(string initialValue, string? finalValue = null)
+        public void SimilarityCoefficient2<TState>(TState state, Action<TState, SimilarityCoefficientBuilderModel> configure)
         {
-            SetCoefficient(
-                builder.Model.OriginalityReport.CitCoefficient,
-                initialValue,
-                finalValue);
+            configure(state, builder.Model.OriginalityReport.SimilarityCoefficient2);
         }
 
-        public void TechnicalWarnings(
-            int foreignAlphabetCharacters,
-            int extensions,
-            int microSpaces,
-            int whiteCharacters,
-            int other)
+        public void SimilarityCoefficient2(Action<SimilarityCoefficientBuilderModel> configure)
         {
-            var warnings = builder.Model.OriginalityReport.TechnicalWarnings;
-            warnings.ForeignAlphabetCharacters = foreignAlphabetCharacters;
-            warnings.Extensions = extensions;
-            warnings.MicroSpaces = microSpaces;
-            warnings.WhiteCharacters = whiteCharacters;
-            warnings.Other = other;
+            builder.SimilarityCoefficient2(0, (x, model) =>
+            {
+                _ = x;
+                configure(model);
+            });
         }
-    }
 
-    private static void SetCoefficient(
-        SimilarityCoefficientBuilderModel coefficient,
-        string initialValue,
-        string? finalValue)
-    {
-        coefficient.InitialValue = initialValue;
-        coefficient.FinalValue = finalValue ?? initialValue;
+        public void CitCoefficient<TState>(TState state, Action<TState, SimilarityCoefficientBuilderModel> configure)
+        {
+            configure(state, builder.Model.OriginalityReport.CitCoefficient);
+        }
+
+        public void CitCoefficient(Action<SimilarityCoefficientBuilderModel> configure)
+        {
+            builder.CitCoefficient(0, (x, model) =>
+            {
+                _ = x;
+                configure(model);
+            });
+        }
+
+        public void TechnicalWarnings<TState>(TState state, Action<TState, OneForEachEnumMemberSpan<TechnicalWarningType, int>> configure)
+        {
+            configure(state, builder.Model.OriginalityReport.TechnicalWarnings.Span);
+        }
+
+        public void TechnicalWarnings(Action<OneForEachEnumMemberSpan<TechnicalWarningType, int>> configure)
+        {
+            builder.TechnicalWarnings(0, (x, model) =>
+            {
+                _ = x;
+                configure(model);
+            });
+        }
     }
 }

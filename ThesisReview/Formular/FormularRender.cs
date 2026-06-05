@@ -59,12 +59,12 @@ public static class FormularRenderExtensions
                 SimilarityCoefficient2Final = Format(report.SimilarityCoefficient2.FinalValue),
                 CitCoefficientInitial = Format(report.CitCoefficient.InitialValue),
                 CitCoefficientFinal = Format(report.CitCoefficient.FinalValue),
-                ForeignAlphabetCharacterWarnings = Format(report.TechnicalWarnings.ForeignAlphabetCharacters),
-                ExtensionWarnings = Format(report.TechnicalWarnings.Extensions),
-                MicroSpaceWarnings = Format(report.TechnicalWarnings.MicroSpaces),
-                WhiteCharacterWarnings = Format(report.TechnicalWarnings.WhiteCharacters),
-                OtherWarnings = Format(report.TechnicalWarnings.Other),
-                TechnicalWarningsSummary = Format(report.TechnicalWarnings),
+                ForeignAlphabetCharacterWarnings = Format(report.TechnicalWarnings[TechnicalWarningType.ForeignAlphabetCharacters]),
+                ExtensionWarnings = Format(report.TechnicalWarnings[TechnicalWarningType.Extensions]),
+                MicroSpaceWarnings = Format(report.TechnicalWarnings[TechnicalWarningType.MicroSpaces]),
+                WhiteCharacterWarnings = Format(report.TechnicalWarnings[TechnicalWarningType.WhiteCharacters]),
+                OtherWarnings = Format(report.TechnicalWarnings[TechnicalWarningType.Other]),
+                TechnicalWarningsSummary = Format(report.TechnicalWarnings.Span),
                 IndividualAnalysisCheckbox = ReviewCheckbox(OriginalityReviewMode.IndividualAnalysis, id: 2091611384),
                 CollegialReviewCheckbox = ReviewCheckbox(OriginalityReviewMode.CollegialReview, id: 523684306),
                 ResolutionAcceptableCheckbox = OriginalityCheckbox(OriginalityResolution.Acceptable, id: 474421048),
@@ -127,32 +127,33 @@ public static class FormularRenderExtensions
         return value ?? "";
     }
 
-    private static string Format(TechnicalWarningsBuilderModel warnings)
-    {
-        if (warnings.ForeignAlphabetCharacters == null
-            && warnings.Extensions == null
-            && warnings.MicroSpaces == null
-            && warnings.WhiteCharacters == null
-            && warnings.Other == null)
-        {
-            return "";
-        }
+    private static readonly OneForEachEnumMemberArray<TechnicalWarningType, string> WarningLabels =
+        OneForEach.Enum<TechnicalWarningType>().Builder<string>()
+            .Set(TechnicalWarningType.WhiteCharacters, "caractere albe")
+            .Set(TechnicalWarningType.Extensions, "extinderi")
+            .Set(TechnicalWarningType.Other, "altele")
+            .Set(TechnicalWarningType.MicroSpaces, "micro-spații")
+            .Set(TechnicalWarningType.ForeignAlphabetCharacters, "caractere din alte alfabete")
+            .Build();
 
+    private static string Format(OneForEachEnumMemberSpan<TechnicalWarningType, int> warnings)
+    {
         var sb = new StringBuilder();
-        var lb = new ListStringBuilder(sb, " / ");
-        void Add(int? x)
         {
-            if (x is { } a)
+            var lb = new ListStringBuilder(sb, " / ");
+            foreach (var x in WarningLabels)
             {
-                lb.Append(Format(a));
+                lb.Append(x.Value);
             }
         }
-
-        Add(warnings.ForeignAlphabetCharacters);
-        Add(warnings.Extensions);
-        Add(warnings.MicroSpaces);
-        Add(warnings.WhiteCharacters);
-        Add(warnings.Other);
+        sb.Append(": ");
+        {
+            var lb = new ListStringBuilder(sb, " / ");
+            foreach (var x in warnings)
+            {
+                lb.Append(Format(x.Value));
+            }
+        }
         return sb.ToString();
     }
 
