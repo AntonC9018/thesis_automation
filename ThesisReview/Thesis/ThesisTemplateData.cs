@@ -29,7 +29,7 @@ internal static class ThesisTemplateData
         {
             if (thesis.Specialty == Specialty.InformaticaAplicata)
             {
-                return "0613";
+                return "";
             }
         }
         throw new NotSupportedException(thesis.Degree.Value);

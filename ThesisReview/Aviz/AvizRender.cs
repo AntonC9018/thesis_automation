@@ -43,10 +43,9 @@ public static class AvizRenderExtensions
                     return "";
                 }
                 var sb = new StringBuilder();
-                var options = new DocxConverterOptions();
-                sb.Append("||");
-                t.ToDocxRunsXml(sb, options);
-                sb.Append("||");
+                t.ToRawXmlForInterpolation(sb, new()
+                {
+                });
                 return sb.ToString();
             }
 

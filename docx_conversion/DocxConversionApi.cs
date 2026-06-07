@@ -8,6 +8,16 @@ namespace DocxConversion;
 
 public static class DocxConversionApi
 {
+    public static void ToRawXmlForInterpolation(
+        this IRichTextNode rt,
+        StringBuilder sb,
+        DocxConverterOptions opts)
+    {
+        sb.Append("||");
+        rt.ToDocxRunsXml(sb, opts);
+        sb.Append("||");
+    }
+
     public static async Task ProcessTemplate(
         string outputFile,
         string templatePath,

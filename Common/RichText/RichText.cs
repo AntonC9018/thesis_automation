@@ -1,6 +1,7 @@
 using System.Collections;
 using System.Collections.Frozen;
 using System.Collections.Immutable;
+using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 using System.Runtime.CompilerServices;
@@ -636,6 +637,11 @@ public readonly struct RichTextVisitor
 
     public void Visit(IRichTextNode node)
     {
+        if (node is null)
+        {
+            Debugger.Break();
+            return;
+        }
         var type = node.GetType();
         var handler = _visitationMap.GetHandler(type);
         handler(node, this);

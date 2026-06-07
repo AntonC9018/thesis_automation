@@ -73,6 +73,13 @@ public static class FormularRenderExtensions
                 ResolutionRejectCheckbox = OriginalityCheckbox(OriginalityResolution.RejectOrEthics, id: 1570811577),
             };
 
+            // TODO: Add a flag for this?
+            if (File.Exists(fileName))
+            {
+                return;
+                // File.Delete(fileName);
+            }
+
             await DocxConversionApi.ProcessTemplate(
                 outputFile: fileName,
                 templatePath: "data/formular.docx",
@@ -81,6 +88,7 @@ public static class FormularRenderExtensions
                 openInExplorer: config.OpenInExplorer);
 
             cancellationToken.ThrowIfCancellationRequested();
+            // TODO: this should be done for each after / record the errors + remove the files
             WordPageCountChecker.EnsureSinglePage(fileName);
         }
     }
