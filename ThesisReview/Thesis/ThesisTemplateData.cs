@@ -1,6 +1,6 @@
 using UniversityModels;
 
-namespace Aviz;
+namespace ThesisReview;
 
 internal static class ThesisTemplateData
 {

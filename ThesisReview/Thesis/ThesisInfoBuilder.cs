@@ -2,6 +2,8 @@ using ScheduleLib.Helper;
 using SimpleName;
 using UniversityModels;
 
+namespace ThesisReview;
+
 public sealed class ThesisInfoBuilder(ThesisInfoBuilderModel model) : IValidate
 {
     public static ThesisInfoBuilder Create() => new(new());

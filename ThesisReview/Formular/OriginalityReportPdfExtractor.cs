@@ -10,30 +10,30 @@ namespace Aviz;
 
 public static class OriginalityReportPdfExtractor
 {
-    public static OriginalityReportExtraction Extract(string pdfPath)
+    public static OriginalityReportExtraction Extract(Stream pdf)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(pdfPath);
-
-        using var document = PdfDocument.Open(pdfPath);
+        using var document = PdfDocument.Open(pdf);
         var page = document.GetPage(1);
-        return Extract(page);
+        var ret = Extract(page);
+        return ret;
     }
 
     public static OriginalityReportExtraction Extract(Page page)
     {
-        ArgumentNullException.ThrowIfNull(page);
-
         var wordLines = ExtractWordLines(page);
         var lines = ToTextLines(wordLines);
         var author = ExtractAuthor(wordLines);
-        return OriginalityReportParser.Parse(
+        var ret = OriginalityReportParser.Parse(
             lines: lines,
             author: author);
+        return ret;
     }
 
     internal static IReadOnlyList<string> ExtractLines(Page page)
     {
-        return ToTextLines(ExtractWordLines(page));
+        var lines = ExtractWordLines(page);
+        var ret = ToTextLines(lines);
+        return ret;
     }
 
     private static IReadOnlyList<WordLine> ExtractWordLines(Page page)

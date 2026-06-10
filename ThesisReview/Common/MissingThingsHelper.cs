@@ -5,9 +5,10 @@ using ScheduleLib;
 public struct ValidationHelper()
 {
     private List<string>? _missingFields = null;
-    private List<string>? _errors = null;
+    private List<(string Field, string Error)>? _errors = null;
 
     public List<string>? GetMissingFields() => _missingFields;
+    public List<(string Field, string Error)>? GetFieldErrors() => _errors;
 
     public void ThrowIfInvalid()
     {
@@ -28,7 +29,7 @@ public struct ValidationHelper()
             sb ??= new();
             foreach (var e in _errors)
             {
-                sb.AppendLine(e);
+                sb.AppendLine($"{e.Field}: {e.Error}");
             }
         }
         if (sb != null)
@@ -40,7 +41,7 @@ public struct ValidationHelper()
     public void AddError(string fieldName, string error)
     {
         _errors ??= new();
-        _errors.Add($"{fieldName}: {error}");
+        _errors.Add((fieldName, error));
     }
 
     public void AddMissing(string fieldName)

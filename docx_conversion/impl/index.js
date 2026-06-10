@@ -52,9 +52,7 @@ process.stdin.on("end", async () => {
             cmdDelimiter: ["{", "}"],
             noSandbox: true,
         });
-
         fs.writeFileSync(outputPath, report);
-        console.log(`Success! Document written to: ${outputPath}`);
 
     } catch (error) {
         console.error("An error occurred during document generation:");

@@ -1,4 +1,5 @@
-﻿using System.Diagnostics;
+using System.Collections.Immutable;
+using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
 using Common;
@@ -6,7 +7,12 @@ using ScheduleLib.Helper;
 
 namespace DocxConversion;
 
-public static class DocxConversionApi
+public interface IDocxTemplate<TModel>
+{
+    public ValueTask FillIn(TModel model, Stream output);
+}
+
+public static class DocxTemplateApi
 {
     public static void ToRawXmlForInterpolation(
         this IRichTextNode rt,
@@ -30,34 +36,48 @@ public static class DocxConversionApi
             StartInfo = new ProcessStartInfo
             {
                 FileName = "node",
-                ArgumentList =
-                {
-                    "docx_conversion/index.js",
-                    "-i",
-                    templatePath,
-                    "-o",
-                    outputFile,
-                },
                 RedirectStandardInput = true,
-                RedirectStandardError = false,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
                 UseShellExecute = false,
             },
         };
+        {
+            var args = process.StartInfo.ArgumentList;
+            args.Add("docx_conversion/index.js");
+            args.Add("-i");
+            args.Add(templatePath);
+            args.Add("-o");
+            args.Add(outputFile);
+        }
+
         process.Start();
 
-        await using var writer = new StreamWriter(
-            process.StandardInput.BaseStream,
-            new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
-        await JsonSerializer.SerializeAsync(
-            writer.BaseStream,
-            model,
-            cancellationToken: cancellationToken);
-        await writer.FlushAsync(cancellationToken);
-        writer.Close();
+        var stdoutTask = process.StandardOutput.ReadToEndAsync(cancellationToken);
+        var stderrTask = process.StandardError.ReadToEndAsync(cancellationToken);
+        await using (var writer = new StreamWriter(
+                    process.StandardInput.BaseStream,
+                    new UTF8Encoding(encoderShouldEmitUTF8Identifier: false)))
+        {
+            await JsonSerializer.SerializeAsync(
+                    utf8Json: writer.BaseStream,
+                    value: model,
+                    cancellationToken: cancellationToken);
+            await writer.FlushAsync(cancellationToken);
+        }
+
         await process.WaitForExitAsync(cancellationToken);
+        var stdout = await stdoutTask;
+        var stderr = await stderrTask;
         if (process.ExitCode != 0)
         {
-            throw new InvalidOperationException("Document creation failed. Check the console for errors.");
+            throw new InvalidOperationException($"""
+                    Document creation failed with exit code {process.ExitCode}.
+                    stdout:
+                    {stdout}
+                    stderr:
+                    {stderr}
+                    """);
         }
 
         if (openInExplorer)
@@ -65,5 +85,4 @@ public static class DocxConversionApi
             ExplorerHelper.TryOpenExplorerAndSelectFile(outputFile);
         }
     }
-
 }

@@ -8,16 +8,34 @@ using Word = Microsoft.Office.Interop.Word;
 using ScheduleLib.Helper;
 using SimpleName;
 using UniversityModels;
+using ThesisReview;
+using WordPdfConversion;
 
 namespace Aviz;
+
+public readonly record struct TemplateModelCreationError(
+    DocumentId DocumentId,
+    Exception InnerException);
+
+public readonly struct TemplateModelCreationErrorSink(ErrorSink Sink)
+{
+    public void AddError(DocxPdfConversionError error)
+    {
+        Sink.Add(error);
+    }
+}
 
 public static class AvizRenderExtensions
 {
     extension(AvizBuilder builder)
     {
+        public AvizTemplateDataModel Build()
+        {
+            var validationResult = builder.GetValidation();
+        }
+
         public async Task Render(Config config, CancellationToken cancellationToken)
         {
-            builder.ValidateAndThrow();
 
             var model = builder.Model;
             var fileName = config.NamingFunc(model);
@@ -247,7 +265,7 @@ public static class AvizRenderExtensions
                 RelevanceOverview = Relevance(),
                 ResponsibilityOverview = Responsibility(),
             };
-            await DocxConversionApi.ProcessTemplate(
+            await DocxTemplateApi.ProcessTemplate(
                 outputFile: fileName,
                 templatePath: GetTemplatePath(),
                 model: renderModel,
@@ -389,10 +407,23 @@ public sealed class AvizTemplateDataModel
     public required string TodaysDate { get; set; }
 }
 
+public sealed class DocxConversionQueue
+{
+}
+public sealed class ValidationContextFactory
+{
+}
+public sealed class ValidationContext
+{
+}
+
 public sealed class Config()
 {
     public required Func<AvizBuilderModel, string> NamingFunc { get; set; }
     public required Func<FormularBuilderModel, string> FormularNamingFunc { get; set; }
     public required LocalizationProvider Localization { get; set; }
     public bool OpenInExplorer { get; set; } = true;
+    public required DocxConversionQueue Queue { get; set; }
+    public required ValidationContextFactory ValidationContextFactory { get; set; }
+    public required IDocxPdfConverter PdfConverter { get; set; } 
 }

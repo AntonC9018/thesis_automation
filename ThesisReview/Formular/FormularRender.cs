@@ -80,7 +80,7 @@ public static class FormularRenderExtensions
                 // File.Delete(fileName);
             }
 
-            await DocxConversionApi.ProcessTemplate(
+            await DocxTemplateApi.ProcessTemplate(
                 outputFile: fileName,
                 templatePath: "data/formular.docx",
                 model: renderModel,
