@@ -2,8 +2,10 @@ using System.Diagnostics;
 
 namespace WordPdfConversion;
 
-public sealed class LibreOfficeDocxPdfConverter : IDocxPdfConverter
+public struct LibreOfficeDocxPdfConverterFactory : IConditionalFactory<IDocxPdfConverter>
 {
+    public bool CanCreate => true;
+
     private static readonly string[] CandidateExecutables =
     [
         "soffice",
@@ -11,14 +13,7 @@ public sealed class LibreOfficeDocxPdfConverter : IDocxPdfConverter
         "/Applications/LibreOffice.app/Contents/MacOS/soffice",
     ];
 
-    private readonly string _executablePath;
-    private LibreOfficeDocxPdfConverter(string executablePath)
-    {
-        _executablePath = executablePath;
-    }
-
-    public static async ValueTask<IDocxPdfConverter?> TryCreate(
-        CancellationToken cancellationToken)
+    public async ValueTask<IDocxPdfConverter?> Create(ConditionalFactoryErrorSink sink, CancellationToken cancellationToken)
     {
         foreach (var candidate in CandidateExecutables)
         {
@@ -28,44 +23,60 @@ public sealed class LibreOfficeDocxPdfConverter : IDocxPdfConverter
                 return ret;
             }
         }
-
-        return null;
     }
 
-    public async ValueTask ToPdf(
-        DocxPdfConversionBatch batch,
-        IDocxConversionErrorSink errors,
+    private static async ValueTask<bool> VerifyExecutable(
+        string executablePath,
         CancellationToken cancellationToken)
     {
-        if (batch.Requests.Count == 0)
-        {
-            return;
-        }
-
-        var tempDirectory = Path.Combine(
-            Path.GetTempPath(),
-            "docx_conversion",
-            Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(tempDirectory);
         try
         {
-            var copiedInputs = new List<CopiedInput>(capacity: batch.Requests.Count);
-            for (int i = 0; i < batch.Requests.Count; i++)
+            var process = new Process
             {
-                var request = batch.Requests[i];
-                var copiedPath = Path.Combine(
-                    tempDirectory,
-                    $"input_{i:0000}.docx");
-                File.Copy(
-                    sourceFileName: request.SourceDocxPath,
-                    destFileName: copiedPath,
-                    overwrite: true);
-                copiedInputs.Add(new(
-                    Request: request,
-                    CopiedDocxPath: copiedPath,
-                    ExpectedPdfPath: Path.ChangeExtension(copiedPath, ".pdf")));
-            }
+                StartInfo = new ProcessStartInfo
+                {
+                    FileName = executablePath,
+                    RedirectStandardOutput = true,
+                    RedirectStandardError = true,
+                    UseShellExecute = false,
+                },
+            };
+            process.StartInfo.ArgumentList.Add("--version");
+            process.Start();
+            var outputTask = process.StandardOutput.ReadToEndAsync(cancellationToken);
+            var errorTask = process.StandardError.ReadToEndAsync(cancellationToken);
+            await process.WaitForExitAsync(cancellationToken);
+            _ = await outputTask;
+            _ = await errorTask;
+            return process.ExitCode == 0;
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+}
+public sealed class LibreOfficeDocxPdfConverter : IDocxPdfConverter
+{
+    private readonly string _executablePath;
+    private LibreOfficeDocxPdfConverter(string executablePath)
+    {
+        _executablePath = executablePath;
+    }
 
+    public static LibreOfficeDocxPdfConverterFactory Factory => new();
+
+    public ValueTask ToPdf(
+        DocumentBatch batch,
+        DocxPdfConversionErrorSink errorSink,
+        CancellationToken cancellationToken);
+    {
+        try
+        {
             var result = await RunBatchCommand(
                 tempDirectory: tempDirectory,
                 copiedInputs: copiedInputs,
@@ -189,46 +200,6 @@ public sealed class LibreOfficeDocxPdfConverter : IDocxPdfConverter
             Stdout: await stdoutTask,
             Stderr: await stderrTask);
     }
-
-    private static async ValueTask<bool> VerifyExecutable(
-        string executablePath,
-        CancellationToken cancellationToken)
-    {
-        try
-        {
-            var process = new Process
-            {
-                StartInfo = new ProcessStartInfo
-                {
-                    FileName = executablePath,
-                    RedirectStandardOutput = true,
-                    RedirectStandardError = true,
-                    UseShellExecute = false,
-                },
-            };
-            process.StartInfo.ArgumentList.Add("--version");
-            process.Start();
-            var outputTask = process.StandardOutput.ReadToEndAsync(cancellationToken);
-            var errorTask = process.StandardError.ReadToEndAsync(cancellationToken);
-            await process.WaitForExitAsync(cancellationToken);
-            _ = await outputTask;
-            _ = await errorTask;
-            return process.ExitCode == 0;
-        }
-        catch (OperationCanceledException)
-        {
-            throw;
-        }
-        catch
-        {
-            return false;
-        }
-    }
-
-    private sealed record CopiedInput(
-        DocxPdfConversionRequest Request,
-        string CopiedDocxPath,
-        string ExpectedPdfPath);
 
     private readonly record struct BatchCommandResult(
         int ExitCode,

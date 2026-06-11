@@ -54,10 +54,6 @@ public sealed class WordDocxPdfConverter : IDocxPdfConverter
         DocxPdfConversionErrorSink errorSink,
         CancellationToken cancellationToken)
     {
-        if (batch.Documents.IsEmpty)
-        {
-            return ValueTask.CompletedTask;
-        }
         var completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var b = new PdfBatch(
             WorkItems: batch.Documents,
