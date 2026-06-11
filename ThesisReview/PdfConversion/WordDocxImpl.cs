@@ -50,10 +50,12 @@ public sealed class WordDocxPdfConverter : IDocxPdfConverter
     }
 
     public ValueTask ToPdf(
-        DocumentBatch batch,
+        DocumentConversionBatch batch,
         DocxPdfConversionErrorSink errorSink,
         CancellationToken cancellationToken)
     {
+        Debug.Assert(!batch.Documents.IsEmpty);
+
         var completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var b = new PdfBatch(
             WorkItems: batch.Documents,
@@ -87,20 +89,11 @@ public sealed class WordDocxPdfConverter : IDocxPdfConverter
                     ReadOnly: true,
                     AddToRecentFiles: false,
                     Visible: false);
-            }
-            catch (Exception e)
-            {
-                inputSink.OpenError(e);
-                return;
-            }
-
-            try
-            {
                 document.Repaginate();
             }
             catch (Exception e)
             {
-                inputSink.RepaginateError(e);
+                inputSink.OpenError(e);
                 return;
             }
 
@@ -279,10 +272,6 @@ internal readonly struct DocumentSink(
     public void OpenError(Exception exception)
     {
         Add(exception, ErrorReason.InputError);
-    }
-    public void RepaginateError(Exception exception)
-    {
-        Add(exception, ErrorReason.CouldNotDeterminePageCount);
     }
     public void OutputError(Exception exception)
     {

@@ -1,15 +1,12 @@
 using System.Text;
-using System.Runtime.ExceptionServices;
-using System.Runtime.InteropServices;
-using System.Runtime.Versioning;
 using Common;
 using DocxConversion;
-using Word = Microsoft.Office.Interop.Word;
 using ScheduleLib.Helper;
 using SimpleName;
 using UniversityModels;
 using ThesisReview;
 using WordPdfConversion;
+using DocumentDatabase;
 
 namespace Aviz;
 
@@ -29,21 +26,17 @@ public static class AvizRenderExtensions
 {
     extension(AvizBuilder builder)
     {
-        public AvizTemplateDataModel Build()
+        public AvizTemplateDataModel? Build(
+            LocalizationProvider localization,
+            ErrorSink errorSink)
         {
-            var validationResult = builder.GetValidation();
-        }
-
-        public async Task Render(Config config, CancellationToken cancellationToken)
-        {
+            if (!builder.Validate(errorSink, new("Aviz")))
+            {
+                return null;
+            }
 
             var model = builder.Model;
-            var fileName = config.NamingFunc(model);
-            if (Path.GetDirectoryName(fileName) is { } dirName)
-            {
-                Directory.CreateDirectory(dirName);
-            }
-            var map = config.Localization.Get(model.Language);
+            var map = localization.Get(model.Language);
 
             string GetSpecialtyCode()
             {
@@ -111,7 +104,7 @@ public static class AvizRenderExtensions
                 if (model.Language == Language.Ru)
                 {
                     return ConvertRichText1($"""
-                    {model.GetThesisTypeNominative(config.Localization)} соответствует всем требованиям, предъявляемым к данному виду работ.
+                    {model.GetThesisTypeNominative(localization)} соответствует всем требованиям, предъявляемым к данному виду работ.
                     """);
                 }
                 else
@@ -155,7 +148,7 @@ public static class AvizRenderExtensions
                     var appendices = model.Thesis.HasAppendices ? ", приложения" : "";
 
                     return ConvertRichText1($"""
-                    {model.GetThesisTypeNominative(config.Localization)} включает титульный лист, содержание, введение, {chapterText} основные главы, 
+                    {model.GetThesisTypeNominative(localization)} включает титульный лист, содержание, введение, {chapterText} основные главы, 
                     выводы, библиографию{appendices} и декларацию об ответственности. 
                     Материал изложен последовательно, структура работы логична и обеспечивает достижение поставленной цели исследования.
                     """);
@@ -265,15 +258,7 @@ public static class AvizRenderExtensions
                 RelevanceOverview = Relevance(),
                 ResponsibilityOverview = Responsibility(),
             };
-            await DocxTemplateApi.ProcessTemplate(
-                outputFile: fileName,
-                templatePath: GetTemplatePath(),
-                model: renderModel,
-                cancellationToken: cancellationToken,
-                openInExplorer: config.OpenInExplorer);
-
-            cancellationToken.ThrowIfCancellationRequested();
-            WordPageCountChecker.EnsureSinglePage(fileName);
+            return renderModel;
         }
     }
 
@@ -303,90 +288,6 @@ public static class AvizRenderExtensions
     }
 }
 
-internal static class WordPageCountChecker
-{
-    public static void EnsureSinglePage(string documentPath)
-    {
-        var fullPath = Path.GetFullPath(documentPath);
-        var pageCount = GetPageCount(fullPath);
-        if (pageCount != 1)
-        {
-            throw new InvalidOperationException(
-                $"Expected generated aviz document '{fullPath}' to be exactly 1 page, but Word reported {pageCount} pages.");
-        }
-    }
-
-    private static int GetPageCount(string documentPath)
-    {
-        if (!OperatingSystem.IsWindows())
-        {
-            throw new PlatformNotSupportedException("Word page count checks require Microsoft Word automation on Windows.");
-        }
-
-        return GetPageCountOnWindows(documentPath);
-    }
-
-    [SupportedOSPlatform("windows")]
-    private static int GetPageCountOnWindows(string documentPath)
-    {
-        int pageCount = 0;
-        ExceptionDispatchInfo? exception = null;
-        var thread = new Thread(() =>
-        {
-            try
-            {
-                pageCount = GetPageCountInCurrentThread(documentPath);
-            }
-            catch (Exception ex)
-            {
-                exception = ExceptionDispatchInfo.Capture(ex);
-            }
-        });
-        thread.SetApartmentState(ApartmentState.STA);
-        thread.Start();
-        thread.Join();
-        exception?.Throw();
-        return pageCount;
-    }
-
-    [SupportedOSPlatform("windows")]
-    private static int GetPageCountInCurrentThread(string documentPath)
-    {
-        Word.Application? word = null;
-        Word.Document? document = null;
-        try
-        {
-            word = new Word.Application
-            {
-                Visible = false,
-                DisplayAlerts = Word.WdAlertLevel.wdAlertsNone,
-            };
-            document = word.Documents.Open(
-                FileName: documentPath,
-                ConfirmConversions: false,
-                ReadOnly: true,
-                AddToRecentFiles: false,
-                Visible: false);
-            document.Repaginate();
-            return document.ComputeStatistics(Word.WdStatistic.wdStatisticPages);
-        }
-        finally
-        {
-            if (document != null)
-            {
-                document.Close(Word.WdSaveOptions.wdDoNotSaveChanges);
-                Marshal.FinalReleaseComObject(document);
-            }
-
-            if (word != null)
-            {
-                word.Quit(Word.WdSaveOptions.wdDoNotSaveChanges);
-                Marshal.FinalReleaseComObject(word);
-            }
-        }
-    }
-}
-
 public sealed class AvizTemplateDataModel
 {
     public required string SpecialtyCode { get; set; }
@@ -409,7 +310,14 @@ public sealed class AvizTemplateDataModel
 
 public sealed class DocxConversionQueue
 {
+    public UniquePathDocumentDb Db { get; }
+
+    public DocxConversionQueue(UniquePathDocumentDb db)
+    {
+        Db = db;
+    }
 }
+
 public sealed class ValidationContextFactory
 {
 }
@@ -417,7 +325,7 @@ public sealed class ValidationContext
 {
 }
 
-public sealed class Config()
+public sealed class AvizQueueContext()
 {
     public required Func<AvizBuilderModel, string> NamingFunc { get; set; }
     public required Func<FormularBuilderModel, string> FormularNamingFunc { get; set; }
@@ -426,4 +334,7 @@ public sealed class Config()
     public required DocxConversionQueue Queue { get; set; }
     public required ValidationContextFactory ValidationContextFactory { get; set; }
     public required IDocxPdfConverter PdfConverter { get; set; } 
+    public required ErrorSink ErrorSink { get; set; }
+    public required UniquePathDocumentDb DocumentDb { get; set; }
+    public required DocumentBatchBuilder Batch { get; set; }
 }

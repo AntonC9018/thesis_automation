@@ -16,16 +16,18 @@ public sealed class UniquePathDocumentDb(DocumentDb _impl)
         return null;
     }
 
-    public DocumentAccessor AddDocument(RequiredDocumentData data)
+    public bool AddDocument(RequiredDocumentData data, out DocumentAccessor doc)
     {
         if (_documentByPath.TryGetValue(data.FilePath, out var existingId))
         {
-            return _impl.Get(existingId);
+            doc = _impl.Get(existingId);
+            return false;
         }
 
         var ret = _impl.AddDocument(data);
         _documentByPath.Add(data.FilePath, ret.Id);
-        return ret;
+        doc = ret;
+        return false;
     }
 }
 

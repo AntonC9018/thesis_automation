@@ -19,11 +19,13 @@ public static class CommonBuilderExtensions
             return h;
         }
 
-        public void ValidateTo(ErrorSink sink, ValidatedObjectData objectData)
+        public bool Validate(ErrorSink sink, ValidatedObjectData objectData)
         {
             var validationResult = builder.GetValidation();
+            bool result = true;
             if (validationResult.GetMissingFields() is { } missingFields)
             {
+                result = false;
                 foreach (var field in missingFields)
                 {
                     var e = new MissingFieldValidationError(
@@ -34,6 +36,7 @@ public static class CommonBuilderExtensions
             }
             if (validationResult.GetFieldErrors() is { } fieldErrors)
             {
+                result = false;
                 foreach (var (field, err) in fieldErrors)
                 {
                     var e = new FieldValidationError(
@@ -43,12 +46,14 @@ public static class CommonBuilderExtensions
                     sink.Add(e);
                 }
             }
+            return result;
         }
     }
 }
 
 // Idk what this could be used for yet.
-public readonly record struct ValidatedObjectData(string Custom);
+public readonly record struct ValidatedObjectData(
+    string Tag);
 
 public readonly record struct MissingFieldValidationError(
     ValidatedObjectData ObjectData,

@@ -110,5 +110,22 @@ public readonly record struct DocumentAccessor
         {
         }
     }
+
+    public async ValueTask CloseStreams(CancellationToken cancellationToken)
+    {
+        _ = cancellationToken;
+
+        ref var data = ref Data;
+        if (data.ReadStream is { } readStream)
+        {
+            await readStream.DisposeAsync();
+            data.ReadStream = null;
+        }
+        if (data.WriteStream is { } writeStream)
+        {
+            await writeStream.DisposeAsync();
+            data.WriteStream = null;
+        }
+    }
 }
 

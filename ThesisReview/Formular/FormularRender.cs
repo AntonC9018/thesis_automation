@@ -5,6 +5,7 @@ using System.Globalization;
 using System.Text;
 using ScheduleLib;
 using UniversityModels;
+using ThesisReview;
 
 namespace Aviz;
 
@@ -12,7 +13,7 @@ public static class FormularRenderExtensions
 {
     extension(FormularBuilder builder)
     {
-        public async Task Render(Config config, CancellationToken cancellationToken)
+        public async Task Render(AvizQueueContext config, CancellationToken cancellationToken)
         {
             builder.ValidateAndThrow();
 
@@ -88,12 +89,10 @@ public static class FormularRenderExtensions
                 openInExplorer: config.OpenInExplorer);
 
             cancellationToken.ThrowIfCancellationRequested();
-            // TODO: this should be done for each after / record the errors + remove the files
-            WordPageCountChecker.EnsureSinglePage(fileName);
         }
     }
 
-    private static string GetOutputFileName(Config config, FormularBuilderModel model)
+    private static string GetOutputFileName(AvizQueueContext config, FormularBuilderModel model)
     {
         return config.FormularNamingFunc(model);
     }
