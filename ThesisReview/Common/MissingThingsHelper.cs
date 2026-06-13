@@ -2,6 +2,8 @@ using System.Runtime.CompilerServices;
 using System.Text;
 using ScheduleLib;
 
+namespace ThesisReview.Common;
+
 public struct ValidationHelper()
 {
     private List<string>? _missingFields = null;

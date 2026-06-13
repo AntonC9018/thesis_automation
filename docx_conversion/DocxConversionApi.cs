@@ -7,10 +7,14 @@ using ScheduleLib.Helper;
 
 namespace DocxConversion;
 
-public interface IDocxTemplate<TModel>
+public interface IDocxTemplateErrorSink
 {
-    public ValueTask FillIn(TModel model, Stream output);
+    public void Add(DataWriteError err);
+    public void Add(TemplateGenerationError err);
 }
+
+public readonly record struct DataWriteError(Exception Exception);
+public readonly record struct TemplateGenerationError(string StdError);
 
 public static class DocxTemplateApi
 {
@@ -24,12 +28,13 @@ public static class DocxTemplateApi
         sb.Append("||");
     }
 
-    public static async Task ProcessTemplate(
+    public static async Task<bool> ProcessTemplate<TErrorSink>(
         string outputFile,
         string templatePath,
         object model,
         CancellationToken cancellationToken,
-        bool openInExplorer = true)
+        TErrorSink errorSink)
+        where TErrorSink : IDocxTemplateErrorSink
     {
         var process = new Process
         {
@@ -55,15 +60,23 @@ public static class DocxTemplateApi
 
         var stdoutTask = process.StandardOutput.ReadToEndAsync(cancellationToken);
         var stderrTask = process.StandardError.ReadToEndAsync(cancellationToken);
-        await using (var writer = new StreamWriter(
-                    process.StandardInput.BaseStream,
-                    new UTF8Encoding(encoderShouldEmitUTF8Identifier: false)))
+        try
         {
-            await JsonSerializer.SerializeAsync(
-                    utf8Json: writer.BaseStream,
-                    value: model,
-                    cancellationToken: cancellationToken);
-            await writer.FlushAsync(cancellationToken);
+            await using (var writer = new StreamWriter(
+                        process.StandardInput.BaseStream,
+                        new UTF8Encoding(encoderShouldEmitUTF8Identifier: false)))
+            {
+                await JsonSerializer.SerializeAsync(
+                        utf8Json: writer.BaseStream,
+                        value: model,
+                        cancellationToken: cancellationToken);
+                await writer.FlushAsync(cancellationToken);
+            }
+        }
+        catch (Exception e)
+        {
+            errorSink.Add(new DataWriteError(e));
+            return false;
         }
 
         await process.WaitForExitAsync(cancellationToken);
@@ -71,18 +84,12 @@ public static class DocxTemplateApi
         var stderr = await stderrTask;
         if (process.ExitCode != 0)
         {
-            throw new InvalidOperationException($"""
-                    Document creation failed with exit code {process.ExitCode}.
-                    stdout:
-                    {stdout}
-                    stderr:
-                    {stderr}
-                    """);
+            // TODO: Parse the outputs, see which failed exactly.
+            _ = stdout;
+            errorSink.Add(new TemplateGenerationError(stderr));
+            return false;
         }
-
-        if (openInExplorer)
-        {
-            ExplorerHelper.TryOpenExplorerAndSelectFile(outputFile);
-        }
+        return true;
     }
 }
+

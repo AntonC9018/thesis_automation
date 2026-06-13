@@ -1,6 +1,7 @@
 using ScheduleLib.Helper;
-using ThesisReview;
 using UniversityModels;
+
+namespace ThesisReview.Common;
 
 public static class Localization
 {

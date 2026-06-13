@@ -1,9 +1,11 @@
 using UniversityModels;
 using ScheduleLib.Helper;
+using ThesisReview;
+using ThesisReview.Common;
 
 namespace Aviz;
 
-public sealed class FormularBuilder(FormularBuilderModel model) : IValidate
+public sealed class FormularBuilder(FormularBuilderModel model)
 {
     public static FormularBuilder Create(ThesisInfoBuilder thesis)
     {
@@ -12,24 +14,6 @@ public sealed class FormularBuilder(FormularBuilderModel model) : IValidate
 
     public FormularBuilderModel Model { get; } = model;
 
-    public void Validate(ref ValidationHelper h)
-    {
-        var m = Model;
-        _ = m;
-        h.MissingCheck(m.OriginalityReport.CitCoefficient.FinalValue);
-        h.MissingCheck(m.OriginalityReport.CitCoefficient.InitialValue);
-        h.MissingCheck(m.OriginalityReport.SimilarityCoefficient1.FinalValue);
-        h.MissingCheck(m.OriginalityReport.SimilarityCoefficient1.InitialValue);
-
-        var tw = m.OriginalityReport.TechnicalWarnings;
-        foreach (var x in tw)
-        {
-            if (x.Value == -1)
-            {
-                h.AddMissing($"OriginalityReport.TechnicalWarnings[{x.Value}]");
-            }
-        }
-    }
 }
 
 public sealed class FormularBuilderModel(ThesisInfoBuilderModel thesis)

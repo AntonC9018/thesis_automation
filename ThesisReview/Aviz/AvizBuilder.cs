@@ -1,12 +1,11 @@
-using System.Diagnostics.CodeAnalysis;
 using Common;
-using SimpleName;
 using ThesisReview;
+using ThesisReview.Common;
 using UniversityModels;
 
 namespace Aviz;
 
-public sealed class AvizBuilder(AvizBuilderModel model) : IValidate
+public sealed class AvizBuilder(AvizBuilderModel model)
 {
     public static AvizBuilder Create(ThesisInfoBuilder thesis)
     {
@@ -14,51 +13,9 @@ public sealed class AvizBuilder(AvizBuilderModel model) : IValidate
     }
 
     public AvizBuilderModel Model { get; } = model;
-
-    public void Validate(ref ValidationHelper h)
-    {
-        var m = Model;
-        h.MissingCheck(m.Date);
-        // h.MissingCheck(m.ContentsOverview);
-        // h.MissingCheck(m.QualityOverview);
-        // h.MissingCheck(m.RelevanceOverview);
-        // h.MissingCheck(m.FormattingOverview);
-        // h.MissingCheck(m.ResponsibilityOverview);
-        // h.MissingCheck(m.ConclusionSection);
-        // h.MissingCheck(m.GradeSection);
-        if (m.GradeSectionOverride == null)
-        {
-            h.MissingCheck(m.Grade);
-        }
-
-        if (m.Grade is { } g
-            && (g < 5 || g > 10))
-        {
-            h.AddError(nameof(m.Grade), "Must be between 5 and 10");
-        }
-
-        if (m.ContentsOverviewOverride == null)
-        {
-            h.MissingCheck(m.RelevanceExplanation);
-        }
-
-        if (m.FormattingOverviewOverride == null)
-        {
-            if (!m.FormattingFullyCorresponds)
-            {
-                h.AddError(nameof(m.FormattingFullyCorresponds), "Must be not null when override is specified.");
-            }
-        }
-
-        if (m.RelevanceOverviewOverride == null)
-        {
-            h.MissingCheck(m.AppliedValue);
-            h.MissingCheck(m.PracticalUses);
-        }
-    }
 }
 
-public sealed class AvizBuilderModel(ThesisInfoBuilderModel thesis)
+public sealed class AvizBuilderModel(ThesisInfoBuilderModel thesis) : IValidate
 {
     public ThesisInfoBuilderModel Thesis { get; } = thesis;
     public Language Language { get; set; } = Language.Ro;
@@ -79,6 +36,7 @@ public sealed class AvizBuilderModel(ThesisInfoBuilderModel thesis)
     public IRichTextNode? PracticalUses { get; set; }
     public IRichTextNode? RelevanceExplanation { get; set; }
     public IRichTextNode? WhatDidWithResults { get; set; }
+
 }
 
 public static class AvizBuilderExtensions

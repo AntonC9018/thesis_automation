@@ -1,4 +1,3 @@
-using DocxConversion;
 using ScheduleLib.Helper;
 using SimpleName;
 using System.Globalization;
@@ -6,95 +5,65 @@ using System.Text;
 using ScheduleLib;
 using UniversityModels;
 using ThesisReview;
+using ThesisReview.Common;
 
 namespace Aviz;
 
-public static class FormularRenderExtensions
+public readonly record struct FormularBuilderOperations : IBuilderOps<FormularBuilderModel, FormularTemplateDataModel>
 {
-    extension(FormularBuilder builder)
+    public FormularTemplateDataModel? Build(FormularBuilderModel model, TemplateModelBuildContext context)
     {
-        public async Task Render(AvizQueueContext config, CancellationToken cancellationToken)
+        var thesis = model.Thesis;
+
+        string ReviewCheckbox(OriginalityReviewMode mode, int id)
         {
-            builder.ValidateAndThrow();
-
-            var model = builder.Model;
-            var thesis = model.Thesis;
-            var fileName = GetOutputFileName(config, model);
-            if (Path.GetDirectoryName(fileName) is { } dirName)
-            {
-                Directory.CreateDirectory(dirName);
-            }
-
-            string ReviewCheckbox(OriginalityReviewMode mode, int id)
-            {
-                return CheckboxXml(
-                    model.ReviewModes.IsSet(mode),
-                    id: id);
-            }
-
-            string OriginalityCheckbox(OriginalityResolution mode, int id)
-            {
-                return CheckboxXml(
-                    model.OriginalityResolution == mode,
-                    id: id);
-            }
-
-            var map = config.Localization.Get(model.Language);
-            var report = model.OriginalityReport;
-            var renderModel = new FormularTemplateDataModel
-            {
-                DegreeType = MapDegreeType(thesis.Degree),
-                SpecialtyCode = ThesisTemplateData.GetSpecialtyCode(thesis),
-                Specialty = map.MapSpecialty(thesis.Specialty),
-                Group = thesis.Group.Value,
-                StudentName = Name(thesis.StudentName, model.Language),
-                ThesisName = ThesisName(thesis, model.Language),
-                TeacherName = Name(thesis.TeacherName, model.Language),
-                TeacherQualification = map.MapTeacherQualification(thesis.TeacherQualification),
-                ReportDate = Format(report.ReportDate),
-                InternalRegistrationNumber = Format(report.InternalRegistrationNumber),
-                ReportDocumentId = Format(report.DocumentId),
-                SimilarityCoefficient1Initial = Format(report.SimilarityCoefficient1.InitialValue),
-                SimilarityCoefficient1Final = Format(report.SimilarityCoefficient1.FinalValue),
-                SimilarityCoefficient2Initial = Format(report.SimilarityCoefficient2.InitialValue),
-                SimilarityCoefficient2Final = Format(report.SimilarityCoefficient2.FinalValue),
-                CitCoefficientInitial = Format(report.CitCoefficient.InitialValue),
-                CitCoefficientFinal = Format(report.CitCoefficient.FinalValue),
-                ForeignAlphabetCharacterWarnings = Format(report.TechnicalWarnings[TechnicalWarningType.ForeignAlphabetCharacters]),
-                ExtensionWarnings = Format(report.TechnicalWarnings[TechnicalWarningType.Extensions]),
-                MicroSpaceWarnings = Format(report.TechnicalWarnings[TechnicalWarningType.MicroSpaces]),
-                WhiteCharacterWarnings = Format(report.TechnicalWarnings[TechnicalWarningType.WhiteCharacters]),
-                OtherWarnings = Format(report.TechnicalWarnings[TechnicalWarningType.Other]),
-                TechnicalWarningsSummary = Format(report.TechnicalWarnings.Span),
-                IndividualAnalysisCheckbox = ReviewCheckbox(OriginalityReviewMode.IndividualAnalysis, id: 2091611384),
-                CollegialReviewCheckbox = ReviewCheckbox(OriginalityReviewMode.CollegialReview, id: 523684306),
-                ResolutionAcceptableCheckbox = OriginalityCheckbox(OriginalityResolution.Acceptable, id: 474421048),
-                ResolutionRemediationCheckbox = OriginalityCheckbox(OriginalityResolution.RemediationRequired, id: 249794730),
-                ResolutionDeepReviewCheckbox = OriginalityCheckbox(OriginalityResolution.DeepReviewRequired, id: 953247987),
-                ResolutionRejectCheckbox = OriginalityCheckbox(OriginalityResolution.RejectOrEthics, id: 1570811577),
-            };
-
-            // TODO: Add a flag for this?
-            if (File.Exists(fileName))
-            {
-                return;
-                // File.Delete(fileName);
-            }
-
-            await DocxTemplateApi.ProcessTemplate(
-                outputFile: fileName,
-                templatePath: "data/formular.docx",
-                model: renderModel,
-                cancellationToken: cancellationToken,
-                openInExplorer: config.OpenInExplorer);
-
-            cancellationToken.ThrowIfCancellationRequested();
+            return CheckboxXml(
+                model.ReviewModes.IsSet(mode),
+                id: id);
         }
-    }
 
-    private static string GetOutputFileName(AvizQueueContext config, FormularBuilderModel model)
-    {
-        return config.FormularNamingFunc(model);
+        string OriginalityCheckbox(OriginalityResolution mode, int id)
+        {
+            return CheckboxXml(
+                model.OriginalityResolution == mode,
+                id: id);
+        }
+
+        var map = context.Localization.Get(model.Language);
+        var report = model.OriginalityReport;
+        var renderModel = new FormularTemplateDataModel
+        {
+            DegreeType = MapDegreeType(thesis.Degree),
+            SpecialtyCode = ThesisTemplateData.GetSpecialtyCode(thesis),
+            Specialty = map.MapSpecialty(thesis.Specialty),
+            Group = thesis.Group.Value,
+            StudentName = Name(thesis.StudentName, model.Language),
+            ThesisName = ThesisName(thesis, model.Language),
+            TeacherName = Name(thesis.TeacherName, model.Language),
+            TeacherQualification = map.MapTeacherQualification(thesis.TeacherQualification),
+            ReportDate = Format(report.ReportDate),
+            InternalRegistrationNumber = Format(report.InternalRegistrationNumber),
+            ReportDocumentId = Format(report.DocumentId),
+            SimilarityCoefficient1Initial = Format(report.SimilarityCoefficient1.InitialValue),
+            SimilarityCoefficient1Final = Format(report.SimilarityCoefficient1.FinalValue),
+            SimilarityCoefficient2Initial = Format(report.SimilarityCoefficient2.InitialValue),
+            SimilarityCoefficient2Final = Format(report.SimilarityCoefficient2.FinalValue),
+            CitCoefficientInitial = Format(report.CitCoefficient.InitialValue),
+            CitCoefficientFinal = Format(report.CitCoefficient.FinalValue),
+            ForeignAlphabetCharacterWarnings = Format(report.TechnicalWarnings[TechnicalWarningType.ForeignAlphabetCharacters]),
+            ExtensionWarnings = Format(report.TechnicalWarnings[TechnicalWarningType.Extensions]),
+            MicroSpaceWarnings = Format(report.TechnicalWarnings[TechnicalWarningType.MicroSpaces]),
+            WhiteCharacterWarnings = Format(report.TechnicalWarnings[TechnicalWarningType.WhiteCharacters]),
+            OtherWarnings = Format(report.TechnicalWarnings[TechnicalWarningType.Other]),
+            TechnicalWarningsSummary = Format(report.TechnicalWarnings.Span),
+            IndividualAnalysisCheckbox = ReviewCheckbox(OriginalityReviewMode.IndividualAnalysis, id: 2091611384),
+            CollegialReviewCheckbox = ReviewCheckbox(OriginalityReviewMode.CollegialReview, id: 523684306),
+            ResolutionAcceptableCheckbox = OriginalityCheckbox(OriginalityResolution.Acceptable, id: 474421048),
+            ResolutionRemediationCheckbox = OriginalityCheckbox(OriginalityResolution.RemediationRequired, id: 249794730),
+            ResolutionDeepReviewCheckbox = OriginalityCheckbox(OriginalityResolution.DeepReviewRequired, id: 953247987),
+            ResolutionRejectCheckbox = OriginalityCheckbox(OriginalityResolution.RejectOrEthics, id: 1570811577),
+        };
+        return renderModel;
     }
 
     private static string MapDegreeType(Degree degree)
@@ -189,6 +158,28 @@ public static class FormularRenderExtensions
                </w:sdt>
                <w:r><w:t>||
                """;
+    }
+
+    public bool Validate(FormularBuilderModel model, TemplateModelBuildContext context)
+    {
+        var m = model;
+        _ = m;
+        var h = new ValidationHelper();
+        h.MissingCheck(m.OriginalityReport.CitCoefficient.FinalValue);
+        h.MissingCheck(m.OriginalityReport.CitCoefficient.InitialValue);
+        h.MissingCheck(m.OriginalityReport.SimilarityCoefficient1.FinalValue);
+        h.MissingCheck(m.OriginalityReport.SimilarityCoefficient1.InitialValue);
+
+        var tw = m.OriginalityReport.TechnicalWarnings;
+        foreach (var x in tw)
+        {
+            if (x.Value == -1)
+            {
+                h.AddMissing($"OriginalityReport.TechnicalWarnings[{x.Value}]");
+            }
+        }
+
+        return h.WriteToSink(context.ErrorSink, new("Formular"));
     }
 }
 

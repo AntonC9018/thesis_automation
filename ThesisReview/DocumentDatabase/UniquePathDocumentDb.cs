@@ -1,6 +1,12 @@
 namespace DocumentDatabase;
 
-public sealed class UniquePathDocumentDb(DocumentDb _impl)
+public interface IDocumentDb
+{
+    public DocumentAccessor EnsureDocument(RequiredDocumentData data);
+    public DocumentAccessor 
+}
+
+public sealed class UniquePathDocumentDb(DocumentDb _impl) : IDocumentDb
 {
     private readonly Dictionary<FilePath, DocumentId> _documentByPath = new();
 
@@ -16,7 +22,7 @@ public sealed class UniquePathDocumentDb(DocumentDb _impl)
         return null;
     }
 
-    public bool AddDocument(RequiredDocumentData data, out DocumentAccessor doc)
+    public bool TryAddDocument(RequiredDocumentData data, out DocumentAccessor doc)
     {
         if (_documentByPath.TryGetValue(data.FilePath, out var existingId))
         {
@@ -24,10 +30,21 @@ public sealed class UniquePathDocumentDb(DocumentDb _impl)
             return false;
         }
 
-        var ret = _impl.AddDocument(data);
+        var ret = _impl.EnsureDocument(data);
         _documentByPath.Add(data.FilePath, ret.Id);
         doc = ret;
         return false;
+    }
+
+    public DocumentAccessor GetOrAddDocument(RequiredDocumentData data)
+    {
+        _ = TryAddDocument(data, out var ret);
+        return ret;
+    }
+
+    DocumentAccessor IDocumentDb.EnsureDocument(RequiredDocumentData data)
+    {
+        return GetOrAddDocument(data);
     }
 }
 

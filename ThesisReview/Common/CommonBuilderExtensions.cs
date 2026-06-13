@@ -1,29 +1,17 @@
 using System.Diagnostics.Contracts;
+using Common;
 using WordPdfConversion;
+
+namespace ThesisReview.Common;
 
 public static class CommonBuilderExtensions
 {
-    extension(IValidate builder)
+    extension (ValidationHelper h) 
     {
-        public void ValidateAndThrow()
+        public bool WriteToSink(ErrorSink sink, ValidatedObjectData objectData)
         {
-            var x = builder.GetValidation();
-            x.ThrowIfInvalid();
-        }
-
-        [Pure]
-        public ValidationHelper GetValidation()
-        {
-            var h = new ValidationHelper();
-            builder.Validate(ref h);
-            return h;
-        }
-
-        public bool Validate(ErrorSink sink, ValidatedObjectData objectData)
-        {
-            var validationResult = builder.GetValidation();
             bool result = true;
-            if (validationResult.GetMissingFields() is { } missingFields)
+            if (h.GetMissingFields() is { } missingFields)
             {
                 result = false;
                 foreach (var field in missingFields)
@@ -34,7 +22,7 @@ public static class CommonBuilderExtensions
                     sink.Add(e);
                 }
             }
-            if (validationResult.GetFieldErrors() is { } fieldErrors)
+            if (h.GetFieldErrors() is { } fieldErrors)
             {
                 result = false;
                 foreach (var (field, err) in fieldErrors)

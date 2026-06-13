@@ -4,7 +4,23 @@ namespace DocumentDatabase;
 
 public readonly record struct DocumentId(int Value);
 
-public sealed class DocumentDb
+public readonly record struct OptionalDocumentId(int Value)
+{
+    public bool HasValue => Value >= 0;
+    public DocumentId Id => HasValue 
+        ? throw new InvalidOperationException("No value")
+        : new(Value);
+    public static OptionalDocumentId Null => new(-1);
+    public static implicit operator OptionalDocumentId(DocumentId id) => new(id.Value);
+
+    public bool TryGetValue(out DocumentId id)
+    {
+        id = new(Value);
+        return HasValue;
+    }
+}
+
+public sealed class DocumentDb : IDocumentDb
 {
     private readonly List<DocumentData> _documents = new();
 
@@ -18,7 +34,7 @@ public sealed class DocumentDb
         return new(id, this);
     }
 
-    public DocumentAccessor AddDocument(RequiredDocumentData data)
+    public DocumentAccessor EnsureDocument(RequiredDocumentData data)
     {
         var index = _documents.Count;
         CollectionsMarshal.SetCount(_documents, _documents.Count + 1);
@@ -28,8 +44,17 @@ public sealed class DocumentDb
     }
 }
 
+public readonly record struct FullFilePath(
+    string Value)
+{
+    public static implicit operator string(FullFilePath self) => self.Value;
+}
+
 public readonly record struct FilePath(
-    string Value);
+    string Value)
+{
+    public static implicit operator string(FilePath self) => self.Value;
+}
 
 public readonly record struct DocumentFormat(string Extension)
 {
@@ -79,6 +104,8 @@ public readonly record struct DocumentAccessor
 
     private ref DocumentData Data => ref Database.GetTempDataRef(Id);
 
+    public DocumentFormat Format => Data.Data.DocumentFormat;
+
     public async ValueTask<Stream> ReadStream(CancellationToken cancellationToken)
     {
         ref var data = ref Data;
@@ -98,33 +125,60 @@ public readonly record struct DocumentAccessor
     {
     }
 
-    public string FullPath
+    public FullFilePath FullPath
     {
         get
         {
+            var ret = Path.GetFullPath(Data.Data.FilePath);
+            return new(ret);
         }
     }
-    public string FilePath
+    public FilePath FilePath
     {
         get
         {
+            return Data.Data.FilePath;
         }
     }
 
-    public async ValueTask CloseStreams(CancellationToken cancellationToken)
+    private ValueTask CloseStream(ref Stream? stream)
+    {
+        if (stream is { } s)
+        {
+            stream = null;
+            return s.DisposeAsync();
+        }
+        return ValueTask.CompletedTask;
+    }
+
+    public ValueTask CloseReadStream(CancellationToken cancellationToken)
+    {
+        _ = cancellationToken;
+        return CloseStream(ref Data.ReadStream);
+    }
+    public ValueTask CloseWriteStream(CancellationToken cancellationToken)
+    {
+        _ = cancellationToken;
+        return CloseStream(ref Data.WriteStream);
+    }
+
+    public ValueTask CloseStreams(CancellationToken cancellationToken)
     {
         _ = cancellationToken;
 
         ref var data = ref Data;
-        if (data.ReadStream is { } readStream)
+        var closeWrite = CloseStream(ref Data.WriteStream);
+        var closeRead = CloseStream(ref Data.WriteStream);
+        // if (closeWrite.IsCompleted && closeRead.IsCompleted)
+        // {
+        //     return ValueTask.CompletedTask;
+        // }
+        return Await();
+
+        async ValueTask Await()
         {
-            await readStream.DisposeAsync();
-            data.ReadStream = null;
-        }
-        if (data.WriteStream is { } writeStream)
-        {
-            await writeStream.DisposeAsync();
-            data.WriteStream = null;
+            await closeWrite;
+            await closeRead;
         }
     }
 }
