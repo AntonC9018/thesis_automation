@@ -3,6 +3,7 @@ using System.Collections.Immutable;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
+using Common;
 using DocumentDatabase;
 using Word = Microsoft.Office.Interop.Word;
 
@@ -15,8 +16,8 @@ public interface IConditionalFactory<T>
 {
     public bool CanCreate { get; }
     public ValueTask<T?> Create(
-            ConditionalFactoryErrorSink sink,
-            CancellationToken cancellationToken);
+        ConditionalFactoryErrorSink sink,
+        CancellationToken cancellationToken);
 }
 
 [SupportedOSPlatform("windows")]

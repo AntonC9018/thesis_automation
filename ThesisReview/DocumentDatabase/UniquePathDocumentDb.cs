@@ -3,7 +3,18 @@ namespace DocumentDatabase;
 public interface IDocumentDb
 {
     public DocumentAccessor EnsureDocument(RequiredDocumentData data);
-    public DocumentAccessor 
+    public DocumentDb Source { get; }
+}
+
+public static class DocumentDbExtensions
+{
+    extension (IDocumentDb db)
+    {
+        public DocumentAccessor Get(DocumentId id)
+        {
+            return db.Source.Get(id);
+        }
+    }
 }
 
 public sealed class UniquePathDocumentDb(DocumentDb _impl) : IDocumentDb

@@ -1,4 +1,3 @@
-using System.Collections.Immutable;
 using Common;
 using DocumentDatabase;
 
@@ -92,20 +91,20 @@ public readonly record struct DocumentConversionData(
     DocumentId InputDocumentId,
     DocumentId OutputDocumentId);
 
-public readonly record struct DocumentBatchBuilder(
+public readonly record struct DocumentConversionBatchBuilder(
     ImmutableArray<DocumentConversionData>.Builder Documents)
 {
     public void AddDocument(DocumentConversionData data)
     {
         Documents.Add(data);
     }
-    public static DocumentBatchBuilder Create()
+    public static DocumentConversionBatchBuilder Create()
     {
         return new(ImmutableArray.CreateBuilder<DocumentConversionData>());
     }
     public DocumentConversionBatch Build(DocumentDb db)
     {
-        return new(Documents.ToImmutable(), db);
+        return new(Documents.DrainToImmutable(), db);
     }
 }
 

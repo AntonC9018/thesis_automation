@@ -24,6 +24,8 @@ public sealed class DocumentDb : IDocumentDb
 {
     private readonly List<DocumentData> _documents = new();
 
+    public DocumentDb Source => this;
+
     internal ref DocumentData GetTempDataRef(DocumentId id)
     {
         return ref CollectionsMarshal.AsSpan(_documents)[id.Value];
@@ -115,7 +117,7 @@ public readonly record struct DocumentAccessor
         }
 
         data.ReadStream = new FileStream(
-            data.FilePath.Value,
+            data.Data.FilePath,
             FileMode.Open,
             FileAccess.Read,
             FileShare.ReadWrite);

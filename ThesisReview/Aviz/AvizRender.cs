@@ -302,14 +302,6 @@ public record struct AvizBuilderOperations()
 
 public static class AvizRenderExtensions
 {
-    extension(AvizBuilder builder)
-    {
-        public AvizTemplateDataModel? Build(LocalizationProvider localization)
-        {
-            var model = builder.Model;
-        }
-    }
-
     extension (AvizBuilderModel model)
     {
         public string FormattedStudentNameInTargetLanguage()
@@ -374,49 +366,6 @@ public sealed class ValidationContextFactory
     }
 }
 
-public sealed class ValidationContext : IAsyncDisposable
-{
-    private PageCountValidator? _validator;
-
-    public ValueTask DisposeAsync()
-    {
-        throw new NotImplementedException();
-    }
-
-    public void PrepareBatch<TModel>(TemplateFillBatch<TModel> batch)
-        where TModel : notnull
-    {
-    }
-}
-
-public sealed class PageCountValidator
-{
-    private readonly IDocxPdfConverter _converter;
-
-    public PageCountValidator(IDocxPdfConverter converter)
-    {
-        _converter = converter;
-    }
-
-    public ValueTask Before<TModel>(TemplateFillBatch<TModel> batch, ErrorSink errorSink)
-        where TModel : notnull
-    {
-        return ValueTask.CompletedTask;
-    }
-
-    public void After<TModel>(TemplateFillBatch<TModel> batch, ErrorSink errorSink)
-        where TModel : notnull
-    {
-        foreach (var doc in batch.Documents)
-        {
-            var outputDoc = batch.Db.Get(doc.OutputDocumentId);
-            var pdfPath 
-            var pdfDoc = batch.Db.EnsureDocument();
-        }
-    }
-}
-
-
 public sealed class AvizQueueContext()
 {
     public required Func<AvizBuilderModel, string> NamingFunc { get; set; }
@@ -428,7 +377,7 @@ public sealed class AvizQueueContext()
     public required IDocxPdfConverter PdfConverter { get; set; } 
     public required ErrorSink ErrorSink { get; set; }
     public required UniquePathDocumentDb DocumentDb { get; set; }
-    public required DocumentBatchBuilder Batch { get; set; }
+    public required DocumentConversionBatchBuilder Batch { get; set; }
     public TemplateFillBatchBuilderModel<AvizTemplateDataModel> AvizBatch { get; set; } = new();
     public TemplateFillBatchBuilderModel<FormularTemplateDataModel> FormularBatch { get; set; } = new();
 
