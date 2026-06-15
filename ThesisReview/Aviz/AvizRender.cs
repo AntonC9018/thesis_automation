@@ -9,6 +9,7 @@ using DocumentDatabase;
 using ThesisReview.TemplateFill;
 using ThesisReview.Common;
 using Common;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Aviz;
 
@@ -24,7 +25,7 @@ public readonly struct TemplateModelCreationErrorSink(ErrorSink Sink)
     }
 }
 
-public record struct AvizBuilderOperations() 
+public sealed class AvizBuilderOperations() 
     : IBuilderOps<AvizBuilderModel, AvizTemplateDataModel>
 {
     public AvizTemplateDataModel? Build(AvizBuilderModel model, TemplateModelBuildContext context)
@@ -348,41 +349,32 @@ public sealed class AvizTemplateDataModel
     public required string TodaysDate { get; set; }
 }
 
-public sealed class DocxConversionQueue
-{
-    public UniquePathDocumentDb Db { get; }
-
-    public DocxConversionQueue(UniquePathDocumentDb db)
-    {
-        Db = db;
-    }
-}
-
-public sealed class ValidationContextFactory
+public sealed class ValidationContextFactory(IServiceProvider _sp)
 {
     public ValidationContext Create()
     {
-        throw new NotImplementedException();
+        var ret = new ValidationContext();
+        AddPageValidation<AvizTemplateDataModel>(ret);
+        AddPageValidation<FormularTemplateDataModel>(ret);
+        return ret;
+    }
+
+    private void AddPageValidation<T>(ValidationContext c)
+        where T : notnull
+    {
+        var v = ActivatorUtilities.CreateInstance<PageCountValidator<T>>(_sp);
+        c.Add(v);
     }
 }
 
-public sealed class AvizQueueContext()
-{
-    public required Func<AvizBuilderModel, string> NamingFunc { get; set; }
-    public required Func<FormularBuilderModel, string> FormularNamingFunc { get; set; }
-    public required LocalizationProvider Localization { get; set; }
-    public bool OpenInExplorer { get; set; } = true;
-    public required DocxConversionQueue Queue { get; set; }
-    public required ValidationContextFactory ValidationContextFactory { get; set; }
-    public required IDocxPdfConverter PdfConverter { get; set; } 
-    public required ErrorSink ErrorSink { get; set; }
-    public required UniquePathDocumentDb DocumentDb { get; set; }
-    public required DocumentConversionBatchBuilder Batch { get; set; }
-    public TemplateFillBatchBuilderModel<AvizTemplateDataModel> AvizBatch { get; set; } = new();
-    public TemplateFillBatchBuilderModel<FormularTemplateDataModel> FormularBatch { get; set; } = new();
+public delegate string NamingFunc<T>(T context);
 
-    public TemplateFillBatchBuilder<AvizTemplateDataModel> AvizBatchBuilder() 
-        => AvizBatch.Builder(DocumentDb.Source, new());
-    public TemplateFillBatchBuilder<FormularTemplateDataModel> FormularBatchBuilder() 
-        => FormularBatch.Builder(DocumentDb.Source, new());
+public static class NamingFuncDependencyInjectionExtensions
+{
+    public static void AddNamingFunc<T>(this IServiceCollection collection, NamingFunc<T> func)
+        where T : notnull
+    {
+        collection.AddSingleton<NamingFunc<T>>(func);
+    }
 }
+

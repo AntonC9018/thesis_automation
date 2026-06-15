@@ -9,15 +9,17 @@ namespace ThesisReview.Common;
 
 public sealed class ValidationContext : IAsyncDisposable
 {
-    private readonly PageCountValidator? _validator;
-    private readonly ErrorSink _errorSink;
+    private readonly List<IValidatorBase> _validators;
 
-    public ValidationContext(
-        ErrorSink errorSink,
-        PageCountValidator? validator)
+    public ValidationContext()
     {
-        _errorSink = errorSink;
-        _validator = validator;
+        _validators = new();
+    }
+
+    public void Add<T>(ITemplateBatchValidator<T> validator)
+        where T : notnull
+    {
+        _validators.Add(validator);
     }
 
     public ValueTask DisposeAsync()
@@ -25,15 +27,49 @@ public sealed class ValidationContext : IAsyncDisposable
         throw new NotImplementedException();
     }
 
-    public void PrepareBatch<TModel>(TemplateFillBatch<TModel> batch)
+    internal IEnumerable<ITemplateBatchValidator<TModel>> GetValidators<TModel>()
         where TModel : notnull
     {
-        if (_validator is { } v)
+        return _validators.OfType<ITemplateBatchValidator<TModel>>();
+    }
+
+    public BatchValidationProxy<TModel> BatchProxy<TModel>(
+        TemplateFillBatch<TModel> batch,
+        ErrorSink errorSink,
+        CancellationToken cancellationToken)
+
+        where TModel : notnull
+    {
+        return new(
+            this,
+            new(batch, errorSink, cancellationToken));
+    }
+
+}
+
+public readonly record struct BatchValidationProxy<TModel>(
+    ValidationContext Context,
+    BatchValidationParams<TModel> Params)
+
+    where TModel : notnull
+{
+    public async ValueTask ValidateBefore()
+    {
+        foreach (var x in Context.GetValidators<TModel>())
         {
-            v.Before(batch, _errorSink);
+            await x.Before(Params);
+        }
+    }
+
+    public async ValueTask ValidateAfter()
+    {
+        foreach (var x in Context.GetValidators<TModel>())
+        {
+            await x.After(Params);
         }
     }
 }
+
 
 public readonly record struct BatchValidationParams<TModel>(
     TemplateFillBatch<TModel> Batch,
@@ -44,12 +80,24 @@ public readonly record struct BatchValidationParams<TModel>(
 {
 }
 
-public sealed class PageCountValidator(
-    RelatedDocuments _relatedDocuments,
-    PdfConversionQueue _pdfConversionQueue)
+public interface IValidatorBase
 {
-    public ValueTask Before<TModel>(BatchValidationParams<TModel> p)
-        where TModel : notnull
+}
+public interface ITemplateBatchValidator<TModel> : IValidatorBase
+    where TModel : notnull
+{
+    public ValueTask Before(BatchValidationParams<TModel> p);
+    public ValueTask After(BatchValidationParams<TModel> p);
+}
+
+public sealed class PageCountValidator<TModel>(
+    RelatedDocuments _relatedDocuments,
+    PdfConversionQueue _pdfConversionQueue) 
+    : ITemplateBatchValidator<TModel> 
+
+    where TModel : notnull
+{
+    public ValueTask Before(BatchValidationParams<TModel> p)
     {
         if (p.Batch.Db != _relatedDocuments.Source)
         {
@@ -69,25 +117,11 @@ public sealed class PageCountValidator(
         return ValueTask.CompletedTask;
     }
 
-
-    // TODO: Should use a shared abstraction
-    private static HashSet<DocumentId> GetFailedDocs(
-        ErrorSink errorSink)
+    public async ValueTask After(BatchValidationParams<TModel> p)
     {
-        var failedDocs = new HashSet<DocumentId>();
-        foreach (var err in errorSink.AllErrors)
-        {
-            if (err is DocxPdfConversionError docxErr)
-            {
-                failedDocs.Add(docxErr.DocumentId);
-            }
-        }
-        return failedDocs;
-    }
-
-    public async ValueTask After<TModel>(BatchValidationParams<TModel> p)
-        where TModel : notnull
-    {
+        // NOTE: 
+        // Assumes files were not removed. 
+        // This should be handled in the final version.
         await _pdfConversionQueue.Flush(p.ErrorSink, p.CancellationToken);
 
         var failedDocs = GetFailedDocs(p.ErrorSink);
@@ -104,6 +138,7 @@ public sealed class PageCountValidator(
             
             // TODO: Can parallelize
             var pdfDoc = db.Get(pdfDocId);
+            // Safe, because these don't overlap
             var readStream = await pdfDoc.ReadStream(cancellationToken);
             int pageCount = PdfPageCountHelpers.CountPages(readStream);
             if (pageCount != 1)
@@ -114,6 +149,21 @@ public sealed class PageCountValidator(
                 errorSink.Add(err);
             }
         });
+    }
+
+    // TODO: Should use a shared abstraction
+    private static HashSet<DocumentId> GetFailedDocs(
+        ErrorSink errorSink)
+    {
+        var failedDocs = new HashSet<DocumentId>();
+        foreach (var err in errorSink.UseAllErrors())
+        {
+            if (err is DocxPdfConversionError docxErr)
+            {
+                failedDocs.Add(docxErr.DocumentId);
+            }
+        }
+        return failedDocs;
     }
 }
 

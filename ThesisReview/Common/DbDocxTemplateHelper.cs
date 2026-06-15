@@ -7,7 +7,7 @@ namespace ThesisReview.TemplateFill;
 
 public static class DbDocxTemplateHelper
 {
-    private static async ValueTask<bool> ProcessTemplate<T>(
+    public static async ValueTask<bool> ProcessTemplate<T>(
         TemplateFillBatch<T> batch,
         CancellationToken cancellationToken,
         ErrorSink errorSink)
@@ -17,8 +17,10 @@ public static class DbDocxTemplateHelper
         var templateDoc = batch.Db.Get(batch.TemplateDocumentId);
         var templateSink = errorSink.ForTemplate(templateDoc.Id);
 
-        foreach (var doc in batch.Documents)
+        var len = batch.Documents.Length;
+        for (int i = 0; i < len; i++)
         {
+            var doc = batch.Documents.Span[i];
             var outputDoc = batch.Db.Get(doc.OutputDocumentId);
             await outputDoc.CloseStreams(cancellationToken);
 
@@ -59,7 +61,7 @@ public readonly record struct TemplateFillData<T>(
     where T : notnull;
 
 public readonly record struct TemplateFillBatch<T>(
-    ImmutableArray<TemplateFillData<T>> Documents,
+    ReadOnlyMemory<TemplateFillData<T>> Documents,
     DocumentId TemplateDocumentId,
     DocumentDb Db)
 
@@ -67,16 +69,20 @@ public readonly record struct TemplateFillBatch<T>(
 {
 }
 
-public sealed class TemplateFillBatchBuilderModel<T>
+public abstract class TemplateFillBatchBuilderModelBase
+{
+    public OptionalDocumentId TemplateDocumentId { get; set; }
+}
+
+public sealed class TemplateFillBatchBuilderModel<T> 
+    : TemplateFillBatchBuilderModelBase
     where T : notnull
 {
     public ImmutableArray<TemplateFillData<T>>.Builder Documents { get; } 
         = ImmutableArray.CreateBuilder<TemplateFillData<T>>();
-
-    public OptionalDocumentId TemplateDocumentId { get; set; }
 }
 
-public readonly record struct TemplateFillBatchBuilderErrorSink()
+public readonly record struct TemplateFillBatchBuilderErrorHandler()
 {
     public void DocumentNotDocxError(DocumentId id)
     {
@@ -84,13 +90,22 @@ public readonly record struct TemplateFillBatchBuilderErrorSink()
         // ErrorSink.Add(t);
         throw new InvalidOperationException(t.ToString());
     }
+
+    public void TemplateDocumentNotSpecified(string tag)
+    {
+        var t = new TemplateDocumentNotSpecifiedError(tag);
+        throw new InvalidOperationException(t.ToString());
+    }
 }
+
+public readonly record struct TemplateDocumentNotSpecifiedError(
+    string Tag);
 
 public static class TemplateFillBatchBuilder
 {
     public static TemplateFillBatchBuilder<T> Create<T>(
         DocumentDb documentDb,
-        TemplateFillBatchBuilderErrorSink errorSink)
+        TemplateFillBatchBuilderErrorHandler errorSink)
 
         where T : notnull
     {
@@ -105,7 +120,7 @@ public static class TemplateFillBatchBuilder
     {
         public TemplateFillBatchBuilder<T> Builder(
             DocumentDb db,
-            TemplateFillBatchBuilderErrorSink errorSink)
+            TemplateFillBatchBuilderErrorHandler errorSink)
         {
             return new(
                 model,
@@ -118,7 +133,7 @@ public static class TemplateFillBatchBuilder
 public readonly record struct TemplateFillBatchBuilder<T>(
     TemplateFillBatchBuilderModel<T> Model,
     DocumentDb Db,
-    TemplateFillBatchBuilderErrorSink ErrorSink)
+    TemplateFillBatchBuilderErrorHandler errorHandler)
 
     where T : notnull
 {
@@ -147,7 +162,9 @@ public readonly record struct TemplateFillBatchBuilder<T>(
     {
         if (!Model.TemplateDocumentId.TryGetValue(out var id))
         {
-            throw new InvalidOperationException("TemplateDocumentId not specified");
+            errorHandler.TemplateDocumentNotSpecified(typeof(T).Name);
+            // This doesn't make sense here?
+            return default;
         }
         return new(
             Model.Documents.ToImmutable(),
@@ -160,7 +177,7 @@ public readonly record struct TemplateFillBatchBuilder<T>(
         var doc = Db.Get(id);
         if (doc.Format != DocumentFormat.Docx)
         {
-            ErrorSink.DocumentNotDocxError(doc.Id);
+            errorHandler.DocumentNotDocxError(doc.Id);
             return false;
         }
         return true;

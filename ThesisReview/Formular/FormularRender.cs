@@ -9,7 +9,7 @@ using ThesisReview.Common;
 
 namespace Aviz;
 
-public readonly record struct FormularBuilderOperations : IBuilderOps<FormularBuilderModel, FormularTemplateDataModel>
+public sealed class FormularBuilderOperations : IBuilderOps<FormularBuilderModel, FormularTemplateDataModel>
 {
     public FormularTemplateDataModel? Build(FormularBuilderModel model, TemplateModelBuildContext context)
     {

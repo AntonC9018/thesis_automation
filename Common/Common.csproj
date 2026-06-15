@@ -1,8 +1,5 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk">
-  <ItemGroup>
-    <Folder Include="Name\" />
-  </ItemGroup>
-  <ItemGroup>
-    <ProjectReference Include="..\ScheduleLib\src\ScheduleLib\ScheduleLib.Helper\ScheduleLib.Helper.csproj" />
-  </ItemGroup>
+    <ItemGroup>
+        <ProjectReference Include="..\ScheduleLib\src\ScheduleLib\ScheduleLib.Helper\ScheduleLib.Helper.csproj" />
+    </ItemGroup>
 </Project>
