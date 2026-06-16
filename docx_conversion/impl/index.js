@@ -3,6 +3,7 @@ import yargs from "yargs/yargs";
 import { hideBin } from "yargs/helpers";
 import fs from "fs";
 import path from "path";
+import { normalizeDocxOoxml } from "./normalize-ooxml.js";
 
 const argv = yargs(hideBin(process.argv))
     .option("input", {
@@ -52,7 +53,8 @@ process.stdin.on("end", async () => {
             cmdDelimiter: ["{", "}"],
             noSandbox: true,
         });
-        fs.writeFileSync(outputPath, report);
+        const normalizedReport = normalizeDocxOoxml(report);
+        fs.writeFileSync(outputPath, normalizedReport);
 
     } catch (error) {
         console.error("An error occurred during document generation:");

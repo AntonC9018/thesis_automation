@@ -127,7 +127,7 @@ public sealed class LibreOfficeDocxPdfConverter : IDocxPdfConverter
 
                 try
                 {
-                    File.Copy(
+                    File.Move(
                         sourceFileName: i.ExpectedPdfPath,
                         destFileName: i.OutputDocument.FullPath,
                         overwrite: true);

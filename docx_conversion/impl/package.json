@@ -1,11 +1,13 @@
 {
   "type": "module",
   "dependencies": {
+    "@xmldom/xmldom": "^0.9.10",
     "docx-templates": "^4.15.0",
     "pizzip": "^3.2.0",
     "yargs": "^18.0.0"
   },
   "scripts": {
-    "start": "node index.js"
+    "start": "node index.js",
+    "test": "node --test"
   }
 }
