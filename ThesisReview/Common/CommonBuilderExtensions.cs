@@ -41,7 +41,8 @@ public static class CommonBuilderExtensions
 
 // Idk what this could be used for yet.
 public readonly record struct ValidatedObjectData(
-    string Tag);
+    object ObjectTag,
+    string CategoryTag);
 
 public readonly record struct MissingFieldValidationError(
     ValidatedObjectData ObjectData,

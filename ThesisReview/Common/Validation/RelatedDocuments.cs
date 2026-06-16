@@ -5,7 +5,7 @@ namespace ThesisReview.Common;
 
 public sealed class RelatedDocuments(IDocumentDb db)
 {
-    private readonly Dictionary<DocumentId, List<DocumentId>> _relations = new();
+    private readonly Dictionary<DocumentId, HashSet<DocumentId>> _relations = new();
     public IDocumentDb Source => db;
 
     public OptionalDocumentId Get(
@@ -20,7 +20,7 @@ public sealed class RelatedDocuments(IDocumentDb db)
     }
 
     private OptionalDocumentId FindInList(
-        List<DocumentId> list,
+        HashSet<DocumentId> list,
         DocumentFormat format)
     {
         var source = db.Source;
@@ -42,7 +42,7 @@ public sealed class RelatedDocuments(IDocumentDb db)
 
         if (!exists)
         {
-            related = new();
+            related = [docId];
         }
         else
         {

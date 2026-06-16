@@ -62,6 +62,19 @@ public readonly record struct DocumentFormat(string Extension)
 {
     public string FormatFileName(string fileNameWithoutExtension) => $"{fileNameWithoutExtension}.{Extension}";
 
+    public override string ToString() => $"{this}";
+    public string ToString(string? format, IFormatProvider? formatProvider) => $"{this}";
+
+    public bool TryFormat(
+        Span<char> destination,
+        out int charsWritten,
+        ReadOnlySpan<char> format,
+        IFormatProvider? provider)
+    {
+        _ = format;
+        return destination.TryWrite(provider, $"{Extension}", out charsWritten);
+    }
+
     public static DocumentFormat Pdf => new("pdf");
     public static DocumentFormat Docx => new("docx");
 }
@@ -108,7 +121,7 @@ public readonly record struct DocumentAccessor
 
     public DocumentFormat Format => Data.Data.DocumentFormat;
 
-    public async ValueTask<Stream> ReadStream(CancellationToken cancellationToken)
+    public Stream ReadStream()
     {
         ref var data = ref Data;
         if (data.ReadStream is { } s)
@@ -121,11 +134,12 @@ public readonly record struct DocumentAccessor
             FileMode.Open,
             FileAccess.Read,
             FileShare.ReadWrite);
+        return data.ReadStream;
     }
 
-    public ValueTask<Stream> WriteStream(CancellationToken cancellationToken)
-    {
-    }
+    // public ValueTask<Stream> WriteStream(CancellationToken cancellationToken)
+    // {
+    // }
 
     public FullFilePath FullPath
     {

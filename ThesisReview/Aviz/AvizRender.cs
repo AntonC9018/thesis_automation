@@ -6,7 +6,6 @@ using UniversityModels;
 using ThesisReview;
 using WordPdfConversion;
 using DocumentDatabase;
-using ThesisReview.TemplateFill;
 using ThesisReview.Common;
 using Common;
 using Microsoft.Extensions.DependencyInjection;
@@ -52,15 +51,6 @@ public sealed class AvizBuilderOperations()
                     {
                     });
             return sb.ToString();
-        }
-
-        string GetTemplatePath()
-        {
-            if (model.Language == Language.Ru)
-            {
-                return "data/aviz_template_ru.docx";
-            }
-            throw new NotSupportedException(model.Language.ToString());
         }
 
         string GetThesisName()
@@ -296,7 +286,9 @@ public sealed class AvizBuilderOperations()
             h.MissingCheck(m.AppliedValue);
             h.MissingCheck(m.PracticalUses);
         }
-        return h.WriteToSink(context.ErrorSink, new("Aviz"));
+        return h.WriteToSink(
+            context.ErrorSink, 
+            new(ObjectTag: model.Thesis.StudentName, CategoryTag: "Aviz"));
     }
 }
 
@@ -367,14 +359,4 @@ public sealed class ValidationContextFactory(IServiceProvider _sp)
     }
 }
 
-public delegate string NamingFunc<T>(T context);
-
-public static class NamingFuncDependencyInjectionExtensions
-{
-    public static void AddNamingFunc<T>(this IServiceCollection collection, NamingFunc<T> func)
-        where T : notnull
-    {
-        collection.AddSingleton<NamingFunc<T>>(func);
-    }
-}
 

@@ -1,9 +1,8 @@
 using Common;
 using Microsoft.Extensions.DependencyInjection;
-using ThesisReview.Common;
 using ScheduleLib.DependencyInjection;
 
-namespace Aviz;
+namespace ThesisReview.Common;
 
 public readonly record struct TemplateModelBuildContext(
     LocalizationProvider Localization,

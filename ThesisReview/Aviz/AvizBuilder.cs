@@ -1,6 +1,5 @@
 using Common;
 using ThesisReview;
-using ThesisReview.Common;
 using UniversityModels;
 
 namespace Aviz;
@@ -15,7 +14,7 @@ public sealed class AvizBuilder(AvizBuilderModel model)
     public AvizBuilderModel Model { get; } = model;
 }
 
-public sealed class AvizBuilderModel(ThesisInfoBuilderModel thesis) : IValidate
+public sealed class AvizBuilderModel(ThesisInfoBuilderModel thesis)
 {
     public ThesisInfoBuilderModel Thesis { get; } = thesis;
     public Language Language { get; set; } = Language.Ro;
@@ -36,7 +35,6 @@ public sealed class AvizBuilderModel(ThesisInfoBuilderModel thesis) : IValidate
     public IRichTextNode? PracticalUses { get; set; }
     public IRichTextNode? RelevanceExplanation { get; set; }
     public IRichTextNode? WhatDidWithResults { get; set; }
-
 }
 
 public static class AvizBuilderExtensions

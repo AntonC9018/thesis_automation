@@ -55,7 +55,7 @@ public sealed class LibreOfficeDocxPdfConverter : IDocxPdfConverter
     }
 
     public async ValueTask ToPdf(
-        DocumentBatch batch,
+        DocumentConversionBatch batch,
         DocxPdfConversionErrorSink errorSink,
         CancellationToken cancellationToken)
     {
@@ -153,7 +153,7 @@ public sealed class LibreOfficeDocxPdfConverter : IDocxPdfConverter
     }
 
     private static List<PreparedDocumentConversion> PrepareInputs(
-        DocumentBatch batch,
+        DocumentConversionBatch batch,
         string tempDirectory,
         DocxPdfConversionErrorSink errorSink,
         CancellationToken cancellationToken)
@@ -288,7 +288,7 @@ public sealed class LibreOfficeDocxPdfConverter : IDocxPdfConverter
     }
 
     private static void ReportOutputErrorForBatch(
-        DocumentBatch batch,
+        DocumentConversionBatch batch,
         DocxPdfConversionErrorSink errorSink,
         Exception exception)
     {

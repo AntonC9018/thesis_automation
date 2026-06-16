@@ -20,7 +20,7 @@ public static class DbDocxTemplateHelper
         var len = batch.Documents.Length;
         for (int i = 0; i < len; i++)
         {
-            var doc = batch.Documents.Span[i];
+            var doc = batch.Documents.AsSpan()[i];
             var outputDoc = batch.Db.Get(doc.OutputDocumentId);
             await outputDoc.CloseStreams(cancellationToken);
 
@@ -61,7 +61,7 @@ public readonly record struct TemplateFillData<T>(
     where T : notnull;
 
 public readonly record struct TemplateFillBatch<T>(
-    ReadOnlyMemory<TemplateFillData<T>> Documents,
+    ImmutableArray<TemplateFillData<T>> Documents,
     DocumentId TemplateDocumentId,
     DocumentDb Db)
 

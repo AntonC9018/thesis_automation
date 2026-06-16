@@ -4,6 +4,7 @@ using ThesisReview.TemplateFill;
 using Common;
 using DocxConversion;
 using UglyToad.PdfPig;
+using System.Text;
 
 namespace ThesisReview.Common;
 
@@ -24,7 +25,7 @@ public sealed class ValidationContext : IAsyncDisposable
 
     public ValueTask DisposeAsync()
     {
-        throw new NotImplementedException();
+        return ValueTask.CompletedTask;
     }
 
     internal IEnumerable<ITemplateBatchValidator<TModel>> GetValidators<TModel>()
@@ -99,12 +100,12 @@ public sealed class PageCountValidator<TModel>(
 {
     public ValueTask Before(BatchValidationParams<TModel> p)
     {
-        if (p.Batch.Db != _relatedDocuments.Source)
+        if (p.Batch.Db != _relatedDocuments.Source.Source)
         {
             throw new NotImplementedException();
         }
 
-        foreach (var doc in p.Batch.Documents)
+        foreach (var doc in p.Batch.Documents.AsSpan())
         {
             var outputDoc = p.Batch.Db.Get(doc.OutputDocumentId);
             var pdfDocId = _relatedDocuments.GetOrCreateTemp(doc.OutputDocumentId, DocumentFormat.Pdf);
@@ -127,19 +128,19 @@ public sealed class PageCountValidator<TModel>(
         var failedDocs = GetFailedDocs(p.ErrorSink);
         var db = p.Batch.Db;
         var errorSink = p.ErrorSink;
-        await Parallel.ForEachAsync(p.Batch.Documents, p.CancellationToken, async (doc, cancellationToken) =>
+        await Parallel.ForEachAsync(p.Batch.Documents.AsEnumerable(), p.CancellationToken, (doc, cancellationToken) =>
         {
             var optionalPdfDocId = _relatedDocuments.Get(doc.OutputDocumentId, DocumentFormat.Pdf);
             if (optionalPdfDocId.TryGetValue(out var pdfDocId))
             if (failedDocs.Contains(pdfDocId))
             {
-                return;
+                return ValueTask.CompletedTask;
             }
             
             // TODO: Can parallelize
             var pdfDoc = db.Get(pdfDocId);
             // Safe, because these don't overlap
-            var readStream = await pdfDoc.ReadStream(cancellationToken);
+            var readStream = pdfDoc.ReadStream();
             int pageCount = PdfPageCountHelpers.CountPages(readStream);
             if (pageCount != 1)
             {
@@ -148,6 +149,7 @@ public sealed class PageCountValidator<TModel>(
                     ActualPageCount: pageCount);
                 errorSink.Add(err);
             }
+            return ValueTask.CompletedTask;
         });
     }
 
@@ -178,7 +180,17 @@ file static class PdfPageCountHelpers
         if (pdfStream.CanSeek)
         {
             pdfStream.Position = 0;
+
+            Span<byte> header = stackalloc byte[8];
+            var count = pdfStream.Read(header);
+
+            Console.WriteLine(
+                    $"Header: {Encoding.ASCII.GetString(header[0 .. count])}");
+
+            pdfStream.Position = 0;
         }
+
+        pdfStream.Position = 0;
 
         using var document = PdfDocument.Open(pdfStream);
         return document.NumberOfPages;

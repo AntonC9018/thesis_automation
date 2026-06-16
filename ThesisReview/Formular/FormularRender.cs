@@ -179,7 +179,9 @@ public sealed class FormularBuilderOperations : IBuilderOps<FormularBuilderModel
             }
         }
 
-        return h.WriteToSink(context.ErrorSink, new("Formular"));
+        return h.WriteToSink(
+            context.ErrorSink, 
+            new(ObjectTag: model.Thesis.StudentName, CategoryTag: "Formular"));
     }
 }
 
