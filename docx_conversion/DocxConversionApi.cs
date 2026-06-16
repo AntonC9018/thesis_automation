@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using System.Diagnostics;
+using System.Reflection;
 using System.Text;
 using System.Text.Json;
 using Common;
@@ -18,6 +19,9 @@ public readonly record struct TemplateGenerationError(string StdError);
 
 public static class DocxTemplateApi
 {
+    private const string ImplDirectoryMetadataKey = "DocxConversionImplDirectory";
+    private const string ImplDirectoryEnvironmentVariable = "DOCX_CONVERSION_IMPL_DIR";
+
     public static void ToRawXmlForInterpolation(
         this IRichTextNode rt,
         StringBuilder sb,
@@ -34,8 +38,15 @@ public static class DocxTemplateApi
         object model,
         CancellationToken cancellationToken,
         TErrorSink errorSink)
+
         where TErrorSink : IDocxTemplateErrorSink
     {
+        var scriptPath = GetTemplateGeneratorScriptPath(errorSink);
+        if (scriptPath == null)
+        {
+            return false;
+        }
+
         var process = new Process
         {
             StartInfo = new ProcessStartInfo
@@ -49,7 +60,7 @@ public static class DocxTemplateApi
         };
         {
             var args = process.StartInfo.ArgumentList;
-            args.Add("docx_conversion/index.js");
+            args.Add(scriptPath);
             args.Add("-i");
             args.Add(templatePath);
             args.Add("-o");
@@ -63,8 +74,8 @@ public static class DocxTemplateApi
         try
         {
             await using (var writer = new StreamWriter(
-                        process.StandardInput.BaseStream,
-                        new UTF8Encoding(encoderShouldEmitUTF8Identifier: false)))
+                process.StandardInput.BaseStream,
+                new UTF8Encoding(encoderShouldEmitUTF8Identifier: false)))
             {
                 await JsonSerializer.SerializeAsync(
                         utf8Json: writer.BaseStream,
@@ -91,5 +102,49 @@ public static class DocxTemplateApi
         }
         return true;
     }
-}
 
+    private static string? GetTemplateGeneratorScriptPath<TErrorSink>(TErrorSink errorSink)
+        where TErrorSink : IDocxTemplateErrorSink
+    {
+        var implDirectory = Environment.GetEnvironmentVariable(ImplDirectoryEnvironmentVariable);
+        if (string.IsNullOrWhiteSpace(implDirectory))
+        {
+            implDirectory = typeof(DocxTemplateApi)
+                .Assembly
+                .GetCustomAttributes<AssemblyMetadataAttribute>()
+                .FirstOrDefault(x => x.Key == ImplDirectoryMetadataKey)
+                ?.Value;
+        }
+
+        if (string.IsNullOrWhiteSpace(implDirectory))
+        {
+            errorSink.Add(new TemplateGenerationError(
+                $"Could not locate the DOCX template generator. Set {ImplDirectoryEnvironmentVariable} to the docx_conversion/impl directory."));
+            return null;
+        }
+
+        var scriptPath = Path.Combine(
+            implDirectory,
+            "index.js");
+        if (!File.Exists(scriptPath))
+        {
+            errorSink.Add(new TemplateGenerationError(
+                $"Could not find the DOCX template generator script at '{scriptPath}'. Set {ImplDirectoryEnvironmentVariable} to the docx_conversion/impl directory."));
+            return null;
+        }
+
+        var packagePath = Path.Combine(
+            implDirectory,
+            "node_modules",
+            "docx-templates",
+            "package.json");
+        if (!File.Exists(packagePath))
+        {
+            errorSink.Add(new TemplateGenerationError(
+                $"DOCX template generator dependencies are missing under '{implDirectory}'. Run 'npm ci --omit=dev' in that directory."));
+            return null;
+        }
+
+        return scriptPath;
+    }
+}

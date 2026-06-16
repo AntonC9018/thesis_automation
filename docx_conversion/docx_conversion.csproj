@@ -2,6 +2,7 @@
 
     <PropertyGroup>
         <OutputType>Library</OutputType>
+        <DocxConversionImplDirectory>$([System.IO.Path]::GetFullPath('$(MSBuildProjectDirectory)\impl\'))</DocxConversionImplDirectory>
     </PropertyGroup>
 
     <ItemGroup>
@@ -9,10 +10,15 @@
     </ItemGroup>
     
     <ItemGroup>
-        <Content Include="./impl/**/*.*">
-            <TargetPath>docx_conversion/%(RecursiveDir)%(Filename)%(Extension)</TargetPath>
-            <CopyToOutputDirectory>Always</CopyToOutputDirectory>
-        </Content>
+        <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">
+            <_Parameter1>DocxConversionImplDirectory</_Parameter1>
+            <_Parameter2>$(DocxConversionImplDirectory)</_Parameter2>
+        </AssemblyAttribute>
     </ItemGroup>
+
+    <Target Name="InstallDocxConversionNodeModules" BeforeTargets="Build"
+            Condition="!Exists('$(DocxConversionImplDirectory)node_modules')">
+        <Exec WorkingDirectory="$(DocxConversionImplDirectory)" Command="npm ci --omit=dev" />
+    </Target>
 
 </Project>
