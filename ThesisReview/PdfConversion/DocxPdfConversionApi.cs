@@ -13,17 +13,10 @@ public static class DocxPdfConversionApi
 
     public static List<DocxPdfConverterFactory> CreateDefaultCandidateFactories()
     {
-        var word = WordDocxPdfConverter.Factory;
-
-        int count = 1;
-        if (word.CanCreate)
+        var factories = new List<DocxPdfConverterFactory>(capacity: 2);
+        if (OperatingSystem.IsWindows())
         {
-            count++;
-        }
-
-        var factories = new List<DocxPdfConverterFactory>(count);
-        if (word.CanCreate)
-        {
+            var word = WordDocxPdfConverter.Factory;
             factories.Add(word.Create);
         }
 
@@ -116,4 +109,3 @@ public readonly record struct DocumentConversionBatch(
 public delegate ValueTask<IDocxPdfConverter?> DocxPdfConverterFactory(
     ConditionalFactoryErrorSink ErrorSink,
     CancellationToken cancellationToken);
-
