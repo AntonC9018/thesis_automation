@@ -8,8 +8,8 @@ public readonly record struct OptionalDocumentId(int Value)
 {
     public bool HasValue => Value >= 0;
     public DocumentId Id => HasValue 
-        ? throw new InvalidOperationException("No value")
-        : new(Value);
+        ? new(Value)
+        : throw new InvalidOperationException("No value");
     public static OptionalDocumentId Null => new(-1);
     public static implicit operator OptionalDocumentId(DocumentId id) => new(id.Value);
 
@@ -55,12 +55,24 @@ public readonly record struct FullFilePath(
 public readonly record struct FilePath(
     string Value)
 {
+    public FilePath SetExtension(DocumentFormat format)
+    {
+        var span = Value.AsSpan();
+        var extStartIndex = span.LastIndexOf('.');
+        if (extStartIndex < 0)
+        {
+            extStartIndex = span.Length;
+        }
+        var slice = span[.. extStartIndex];
+        return new(format.FormatFileName(slice));
+}
+
     public static implicit operator string(FilePath self) => self.Value;
 }
 
 public readonly record struct DocumentFormat(string Extension)
 {
-    public string FormatFileName(string fileNameWithoutExtension) => $"{fileNameWithoutExtension}.{Extension}";
+    public string FormatFileName(ReadOnlySpan<char> fileNameWithoutExtension) => new($"{fileNameWithoutExtension}.{Extension}");
 
     public override string ToString() => $"{this}";
     public string ToString(string? format, IFormatProvider? formatProvider) => $"{this}";
@@ -184,7 +196,7 @@ public readonly record struct DocumentAccessor
 
         ref var data = ref Data;
         var closeWrite = CloseStream(ref Data.WriteStream);
-        var closeRead = CloseStream(ref Data.WriteStream);
+        var closeRead = CloseStream(ref Data.ReadStream);
         // if (closeWrite.IsCompleted && closeRead.IsCompleted)
         // {
         //     return ValueTask.CompletedTask;
@@ -198,4 +210,3 @@ public readonly record struct DocumentAccessor
         }
     }
 }
-

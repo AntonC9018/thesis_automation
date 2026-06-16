@@ -20,7 +20,7 @@ public interface IRenderQueueBase : IRenderQueueFlush
 }
 public interface IRenderQueue<TBuilderModel> : IRenderQueueBase
 {
-    public ValueTask<bool> Enqueue(
+    public ValueTask<OptionalDocumentId> Enqueue(
         TBuilderModel model,
         ErrorSink errorSink);
 }
@@ -49,26 +49,28 @@ public sealed class RenderQueue<TBuilderModel, TTemplateModel>(
         return it.Builder(_db.Source, new());
     }
 
-    public async ValueTask<bool> Enqueue(
+    public async ValueTask<OptionalDocumentId> Enqueue(
         TBuilderModel model,
         ErrorSink errorSink)
     {
         var opsContext = new TemplateModelBuildContext(_localization, errorSink);
         if (!_ops.Validate(model, opsContext))
         {
-            return false;
+            return OptionalDocumentId.Null;
         }
         var templateModel = _ops.Build(model, opsContext);
         if (templateModel is null)
         {
-            return false;
+            return OptionalDocumentId.Null;
         }
 
         var outputPath = _namingFunc(model);
         var outputData = new RequiredDocumentData
         {
             DocumentFormat = DocumentFormat.Docx,
-            FilePath = new(outputPath),
+            FilePath = new(WithExtension(
+                path: outputPath,
+                format: DocumentFormat.Docx)),
         };
         if (!_db.TryAddDocument(outputData, out var doc))
         {
@@ -89,7 +91,22 @@ public sealed class RenderQueue<TBuilderModel, TTemplateModel>(
             OutputDocumentId = doc.Id,
             RenderData = templateModel,
         });
-        return true;
+        return doc.Id;
+    }
+
+    private static string WithExtension(string path, DocumentFormat format)
+    {
+        var extension = $".{format.Extension}";
+        if (path.EndsWith(
+            value: extension,
+            comparisonType: OperatingSystem.IsWindows()
+                ? StringComparison.OrdinalIgnoreCase
+                : StringComparison.Ordinal))
+        {
+            return path;
+        }
+
+        return path + extension;
     }
 
     public async ValueTask Flush(TemplateRenderContext context)
@@ -166,7 +183,7 @@ public static class RenderQueueExtensions
 {
     extension (RenderQueueProvider p)
     {
-        public ValueTask<bool> Enqueue<TBuilderModel>(
+        public ValueTask<OptionalDocumentId> Enqueue<TBuilderModel>(
             TBuilderModel model,
             ErrorSink errorSink)
             where TBuilderModel : notnull
@@ -180,4 +197,3 @@ public static class RenderQueueExtensions
         }
     }
 }
-

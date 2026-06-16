@@ -4,7 +4,6 @@ using ThesisReview.TemplateFill;
 using Common;
 using DocxConversion;
 using UglyToad.PdfPig;
-using System.Text;
 
 namespace ThesisReview.Common;
 
@@ -131,8 +130,12 @@ public sealed class PageCountValidator<TModel>(
         await Parallel.ForEachAsync(p.Batch.Documents.AsEnumerable(), p.CancellationToken, (doc, cancellationToken) =>
         {
             var optionalPdfDocId = _relatedDocuments.Get(doc.OutputDocumentId, DocumentFormat.Pdf);
-            if (optionalPdfDocId.TryGetValue(out var pdfDocId))
-            if (failedDocs.Contains(pdfDocId))
+            if (!optionalPdfDocId.TryGetValue(out var pdfDocId))
+            {
+                return ValueTask.CompletedTask;
+            }
+
+            if (failedDocs.Contains(pdfDocId) || failedDocs.Contains(doc.OutputDocumentId))
             {
                 return ValueTask.CompletedTask;
             }
@@ -141,7 +144,20 @@ public sealed class PageCountValidator<TModel>(
             var pdfDoc = db.Get(pdfDocId);
             // Safe, because these don't overlap
             var readStream = pdfDoc.ReadStream();
-            int pageCount = PdfPageCountHelpers.CountPages(readStream);
+            int pageCount;
+            try
+            {
+                pageCount = PdfPageCountHelpers.CountPages(readStream);
+            }
+            catch (Exception e) when (e is not OperationCanceledException)
+            {
+                errorSink.Add(new DocxPdfConversionError(
+                    DocumentId: pdfDocId,
+                    RecordedException: e,
+                    Reason: ErrorReason.OutputError));
+                return ValueTask.CompletedTask;
+            }
+
             if (pageCount != 1)
             {
                 var err = new SinglePageValidationError(
@@ -180,14 +196,6 @@ file static class PdfPageCountHelpers
         if (pdfStream.CanSeek)
         {
             pdfStream.Position = 0;
-
-            Span<byte> header = stackalloc byte[8];
-            var count = pdfStream.Read(header);
-
-            Console.WriteLine(
-                    $"Header: {Encoding.ASCII.GetString(header[0 .. count])}");
-
-            pdfStream.Position = 0;
         }
 
         pdfStream.Position = 0;
@@ -196,4 +204,3 @@ file static class PdfPageCountHelpers
         return document.NumberOfPages;
     }
 }
-

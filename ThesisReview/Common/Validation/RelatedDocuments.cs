@@ -8,6 +8,36 @@ public sealed class RelatedDocuments(IDocumentDb db)
     private readonly Dictionary<DocumentId, HashSet<DocumentId>> _relations = new();
     public IDocumentDb Source => db;
 
+    public void Add(DocumentId a, DocumentId b)
+    {
+        ref var seta = ref CollectionsMarshal.GetValueRefOrAddDefault(_relations, a, out bool existsa);
+        ref var setb = ref CollectionsMarshal.GetValueRefOrAddDefault(_relations, b, out bool existsb);
+        HashSet<DocumentId> set;
+        if (!existsa && !existsb)
+        {
+            set = [a, b];
+        }
+        else if (existsa)
+        {
+            set = seta!;
+            set.Add(b);
+        }
+        else
+        {
+            set = setb!;
+            set.Add(a);
+        }
+
+        if (!existsa)
+        {
+            seta = set;
+        }
+        if (!existsb)
+        {
+            setb = set;
+        }
+    }
+
     public OptionalDocumentId Get(
         DocumentId docId, 
         DocumentFormat format)
@@ -39,7 +69,6 @@ public sealed class RelatedDocuments(IDocumentDb db)
         DocumentFormat format)
     {
         ref var related = ref CollectionsMarshal.GetValueRefOrAddDefault(_relations, docId, out bool exists);
-
         if (!exists)
         {
             related = [docId];
@@ -60,6 +89,10 @@ public sealed class RelatedDocuments(IDocumentDb db)
             FilePath = new(tempName),
         });
         related!.Add(tempDoc.Id);
+
+        // Link to the same set.
+        _relations.Add(tempDoc.Id, related);
+
         return tempDoc.Id;
     }
 }

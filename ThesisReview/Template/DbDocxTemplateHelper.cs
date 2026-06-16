@@ -23,6 +23,7 @@ public static class DbDocxTemplateHelper
             var doc = batch.Documents.AsSpan()[i];
             var outputDoc = batch.Db.Get(doc.OutputDocumentId);
             await outputDoc.CloseStreams(cancellationToken);
+            Directory.CreateDirectory(Path.GetDirectoryName(outputDoc.FullPath)!);
 
             var documentSink = templateSink.ForOutputDocument(doc.OutputDocumentId);
             bool ok = await DocxTemplateApi.ProcessTemplate(
@@ -240,4 +241,3 @@ public readonly record struct TemplateErrorSink(
     public void Add(DataWriteError err) => Add1(err);
     public void Add(TemplateGenerationError err) => Add1(err);
 }
-

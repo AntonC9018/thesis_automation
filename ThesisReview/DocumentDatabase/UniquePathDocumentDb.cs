@@ -44,7 +44,7 @@ public sealed class UniquePathDocumentDb(DocumentDb _impl) : IDocumentDb
         var ret = _impl.EnsureDocument(data);
         _documentByPath.Add(data.FilePath, ret.Id);
         doc = ret;
-        return false;
+        return true;
     }
 
     public DocumentAccessor GetOrAddDocument(RequiredDocumentData data)
@@ -58,5 +58,4 @@ public sealed class UniquePathDocumentDb(DocumentDb _impl) : IDocumentDb
         return GetOrAddDocument(data);
     }
 }
-
 
