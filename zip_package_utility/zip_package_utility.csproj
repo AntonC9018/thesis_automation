@@ -18,6 +18,7 @@
       <PackageReference Include="SkiaSharp" Version="3.119.4" />
       <PackageReference Include="SkiaSharp.NativeAssets.Linux.NoDependencies" Version="3.119.4" />
       <PackageReference Include="Tesseract" Version="5.2.0" />
+      <PackageReference Include="Microsoft.Extensions.ObjectPool" Version="9.0.0" />
     </ItemGroup>
 
 </Project>

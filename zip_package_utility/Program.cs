@@ -1,9 +1,11 @@
+using System.Collections.Concurrent;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Unicode;
 using CommandDotNet;
 using DocumentDatabase;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.ObjectPool;
 using SimpleName;
 using ThesisReview.Common;
 
@@ -29,18 +31,24 @@ sealed class Program
         var sp = services.BuildServiceProvider();
         await using var scope = sp.CreateAsyncScope();
 
-        var recognizer = scope.ServiceProvider.GetRequiredService<ScannedThesisDocumentsRecognizer>();
-        var resultDict = new Dictionary<string, ExtractedThesisDocumentInfo>();
-        foreach (var image in images)
+        var resultDict = new ConcurrentDictionary<string, ExtractedThesisDocumentInfo>();
+
+        const int concurrencyLimit = 8;
+        var pool = new LimitedPool<ScannedThesisDocumentsRecognizer>(
+            new RecognizerPoolPolicy(sp),
+            concurrencyLimit);
+
+        await Parallel.ForEachAsync(images, cancellationToken, async (image, cancellationToken) => 
         {
-            var output = await recognizer.Recognize(image, cancellationToken);
+            using var recognizer = await pool.Rent(cancellationToken);
+            var output = await recognizer.Value.Recognize(image, cancellationToken);
             if (output is null)
             {
                 Console.Error.WriteLine($"Could not determine the type of {image}");
-                continue;
+                return;
             }
-            resultDict.Add(image, output);
-        }
+            resultDict.TryAdd(image, output);
+        });
 
         var options = new JsonSerializerOptions()
         {

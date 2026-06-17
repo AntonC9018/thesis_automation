@@ -1,3 +1,5 @@
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.ObjectPool;
 using Microsoft.Extensions.Options;
 using ScheduleLib.Helper;
 using Tesseract;
@@ -59,7 +61,7 @@ public sealed class ScannedThesisDocumentsRecognizer : IDisposable
                 DocumentLanguage = language,
                 Type = ThesisDocumentType.Aviz,
                 Orientation = orientation,
-                StudentName = text,
+                StudentName = text[0 .. 15],
                 ThesisTitle = "",
             };
         }
@@ -98,3 +100,51 @@ public sealed class ExtractedThesisDocumentInfo
     public OrientationDegrees Orientation { get; init; }
 }
 
+
+public sealed class RecognizerPoolPolicy(IServiceProvider sp) : PooledObjectPolicy<ScannedThesisDocumentsRecognizer>
+{
+    public override ScannedThesisDocumentsRecognizer Create() => sp.GetRequiredService<ScannedThesisDocumentsRecognizer>();
+    public override bool Return(ScannedThesisDocumentsRecognizer obj) => true;
+}
+
+public sealed class LimitedPool<T>(PooledObjectPolicy<T> policy, int count)
+    where T : class
+{
+    private DefaultObjectPool<T> _pool = new(policy, maximumRetained: count);
+    private readonly SemaphoreSlim _semaphore = new(count, count); 
+
+    public async ValueTask<Helper> Rent(CancellationToken cancellationToken)
+    {
+        await _semaphore.WaitAsync(cancellationToken);
+        try
+        {
+            var v = _pool.Get();
+            return new(this, v);
+        }
+        catch 
+        {
+            _semaphore.Release();
+            throw;
+        }
+    }
+
+    public readonly struct Helper : IDisposable
+    {
+        private readonly LimitedPool<T> _self;
+        private readonly T _value;
+
+        internal Helper(LimitedPool<T> self, T value)
+        {
+            _self = self;
+            _value = value;
+        }
+
+        public T Value => _value;
+
+        public void Dispose()
+        {
+            _self._pool.Return(Value);
+            _self._semaphore.Release();
+        }
+    }
+}
