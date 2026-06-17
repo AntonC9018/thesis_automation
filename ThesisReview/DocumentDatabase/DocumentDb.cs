@@ -1,8 +1,14 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Runtime.InteropServices;
 
 namespace DocumentDatabase;
 
 public readonly record struct DocumentId(int Value);
+public readonly record struct BasePathId(int Value)
+{
+    public bool HasValue => Value is -1;
+    public static BasePathId None => new(-1);
+}
 
 public readonly record struct OptionalDocumentId(int Value)
 {
@@ -20,8 +26,21 @@ public readonly record struct OptionalDocumentId(int Value)
     }
 }
 
-public sealed class DocumentDb : IDocumentDb
+public readonly record struct BasePath(string? Value)
 {
+    public static BasePath Null => new(null);
+    [MemberNotNullWhen(true, nameof(Value))]
+    public bool HasValue => Value is not null;
+}
+
+// TODO: Add later, because I want to be able to tag it maybe.
+public struct BasePathAccessor
+{
+}
+
+public sealed class DocumentDb : IDocumentDb, IAsyncDisposable
+{
+    private readonly List<BasePath> _basePaths = new();
     private readonly List<DocumentData> _documents = new();
 
     public DocumentDb Source => this;
@@ -31,11 +50,27 @@ public sealed class DocumentDb : IDocumentDb
         return ref CollectionsMarshal.AsSpan(_documents)[id.Value];
     }
 
+    public BasePath GetBasePath(BasePathId id)
+    {
+        if (id.HasValue)
+        {
+            return BasePath.Null;
+        }
+        return _basePaths[id.Value];
+    }
+
+    public BasePathId EnsureBasePath(BasePath basePath)
+    {
+        var ret = _basePaths.Count;
+        _basePaths.Add(basePath);
+        return new(ret);
+    }
+
     public DocumentAccessor Get(DocumentId id)
     {
         return new(id, this);
     }
-
+    
     public DocumentAccessor EnsureDocument(RequiredDocumentData data)
     {
         var index = _documents.Count;
@@ -43,6 +78,16 @@ public sealed class DocumentDb : IDocumentDb
         _documents[index] = new(data);
         var id = new DocumentId(index);
         return Get(id);
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        for (int i = 0; i < _documents.Count; i++)
+        {
+            var id = new DocumentId(i);
+            var doc = Get(id);
+            await doc.CloseStreams(CancellationToken.None);
+        }
     }
 }
 
@@ -65,7 +110,12 @@ public readonly record struct FilePath(
         }
         var slice = span[.. extStartIndex];
         return new(format.FormatFileName(slice));
-}
+    }
+
+    public static FilePath CreateRelativeToBasePath(string basePath, string fullFilePath)
+    {
+        return new(fullFilePath[(basePath.Length + 1) ..]);
+    }
 
     public static implicit operator string(FilePath self) => self.Value;
 }
@@ -91,8 +141,9 @@ public readonly record struct DocumentFormat(string Extension)
     public static DocumentFormat Docx => new("docx");
 }
 
-public struct RequiredDocumentData
+public struct RequiredDocumentData()
 {
+    public BasePathId BasePath { get; init; } = BasePathId.None;
     public required FilePath FilePath { get; init; }
     public required DocumentFormat DocumentFormat { get; init; }
 }
@@ -142,7 +193,7 @@ public readonly record struct DocumentAccessor
         }
 
         data.ReadStream = new FileStream(
-            data.Data.FilePath,
+            FullPath,
             FileMode.Open,
             FileAccess.Read,
             FileShare.ReadWrite);
@@ -157,7 +208,10 @@ public readonly record struct DocumentAccessor
     {
         get
         {
-            var ret = Path.GetFullPath(Data.Data.FilePath);
+            ref readonly var d = ref Data.Data;
+            var basePath = Database.GetBasePath(d.BasePath);
+            var basePathStr = basePath.Value ?? Directory.GetCurrentDirectory();
+            var ret = Path.Combine(basePathStr, d.FilePath);
             return new(ret);
         }
     }
@@ -166,6 +220,22 @@ public readonly record struct DocumentAccessor
         get
         {
             return Data.Data.FilePath;
+        }
+    }
+
+    public BasePathId BasePathId
+    {
+        get
+        {
+            return Data.Data.BasePath;
+        }
+    }
+    public BasePath BasePath
+    {
+        get
+        {
+            var bp = Database.GetBasePath(BasePathId);
+            return bp;
         }
     }
 

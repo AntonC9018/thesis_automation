@@ -1,8 +1,11 @@
+using System.Runtime.InteropServices;
+
 namespace DocumentDatabase;
 
 public interface IDocumentDb
 {
     public DocumentAccessor EnsureDocument(RequiredDocumentData data);
+    public BasePathId EnsureBasePath(BasePath basePath);
     public DocumentDb Source { get; }
 }
 
@@ -14,12 +17,17 @@ public static class DocumentDbExtensions
         {
             return db.Source.Get(id);
         }
+        public BasePath Get(BasePathId id)
+        {
+            return db.Source.GetBasePath(id);
+        }
     }
 }
 
 public sealed class UniquePathDocumentDb(DocumentDb _impl) : IDocumentDb
 {
     private readonly Dictionary<FilePath, DocumentId> _documentByPath = new();
+    private readonly Dictionary<BasePath, BasePathId> _basePaths = new();
 
     public DocumentDb Source => _impl;
 
@@ -35,14 +43,15 @@ public sealed class UniquePathDocumentDb(DocumentDb _impl) : IDocumentDb
 
     public bool TryAddDocument(RequiredDocumentData data, out DocumentAccessor doc)
     {
-        if (_documentByPath.TryGetValue(data.FilePath, out var existingId))
+        ref var id = ref CollectionsMarshal.GetValueRefOrAddDefault(_documentByPath, data.FilePath, out var exists);
+        if (exists)
         {
-            doc = _impl.Get(existingId);
+            doc = _impl.Get(id);
             return false;
         }
 
         var ret = _impl.EnsureDocument(data);
-        _documentByPath.Add(data.FilePath, ret.Id);
+        id = ret.Id;
         doc = ret;
         return true;
     }
@@ -56,6 +65,16 @@ public sealed class UniquePathDocumentDb(DocumentDb _impl) : IDocumentDb
     DocumentAccessor IDocumentDb.EnsureDocument(RequiredDocumentData data)
     {
         return GetOrAddDocument(data);
+    }
+
+    public BasePathId EnsureBasePath(BasePath basePath)
+    {
+        ref var id = ref CollectionsMarshal.GetValueRefOrAddDefault(_basePaths, basePath, out var exists);
+        if (!exists)
+        {
+            id = Source.EnsureBasePath(basePath);
+        }
+        return id;
     }
 }
 

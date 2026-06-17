@@ -10,6 +10,7 @@ public sealed class RelatedDocuments(IDocumentDb db)
 
     public void Add(DocumentId a, DocumentId b)
     {
+        _relations.EnsureCapacity(_relations.Count + 2);
         ref var seta = ref CollectionsMarshal.GetValueRefOrAddDefault(_relations, a, out bool existsa);
         ref var setb = ref CollectionsMarshal.GetValueRefOrAddDefault(_relations, b, out bool existsb);
         HashSet<DocumentId> set;
