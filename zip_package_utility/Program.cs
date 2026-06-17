@@ -1,5 +1,9 @@
+using System.Text.Encodings.Web;
+using System.Text.Json;
+using System.Text.Unicode;
 using CommandDotNet;
 using DocumentDatabase;
+using Microsoft.Extensions.DependencyInjection;
 using SimpleName;
 using ThesisReview.Common;
 
@@ -8,6 +12,43 @@ sealed class Program
     public static int Main(string[] args)
     {
         return new AppRunner<Program>().Run(args);
+    }
+
+    public async Task ClassifyDocuments(
+        ClassifyDocumentsArguments args,
+        CancellationToken cancellationToken)
+    {
+        var images = Directory.EnumerateFiles(args.ScannedImagesPath, searchPattern: "*.png");
+
+        var services = new ServiceCollection();
+        services.AddOptions<ScannedThesisDocumentsRecognizerSettings>().Configure(opts =>
+        {
+            opts.TesseractTrainedModelsDataPath = args.TesseractDataPath;
+        });
+        services.AddTransient<ScannedThesisDocumentsRecognizer>();
+        var sp = services.BuildServiceProvider();
+        await using var scope = sp.CreateAsyncScope();
+
+        var recognizer = scope.ServiceProvider.GetRequiredService<ScannedThesisDocumentsRecognizer>();
+        var resultDict = new Dictionary<string, ExtractedThesisDocumentInfo>();
+        foreach (var image in images)
+        {
+            var output = await recognizer.Recognize(image, cancellationToken);
+            if (output is null)
+            {
+                Console.Error.WriteLine($"Could not determine the type of {image}");
+                continue;
+            }
+            resultDict.Add(image, output);
+        }
+
+        var options = new JsonSerializerOptions()
+        {
+            WriteIndented = true,
+            Encoder = JavaScriptEncoder.Create(UnicodeRanges.All),
+        };
+        var serialized = JsonSerializer.Serialize(resultDict, options: options);
+        Console.WriteLine(serialized);
     }
 
     public async Task SplitPdfPagesIntoImages(
@@ -120,4 +161,13 @@ sealed class SplitPdfPagesArguments : IArgumentModel
 
     [Option("OutputDir")]
     public required string OutputDir { get; set; }
+}
+
+sealed class ClassifyDocumentsArguments : IArgumentModel
+{
+    [Option("ScannedImagesPath")]
+    public required string ScannedImagesPath { get; set; }
+
+    [Option("TessData")]
+    public required string TesseractDataPath { get; set; }
 }
