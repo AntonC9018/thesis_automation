@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.Runtime.InteropServices;
 
@@ -26,11 +27,23 @@ public readonly record struct OptionalDocumentId(int Value)
     }
 }
 
-public readonly record struct BasePath(string? Value)
+public readonly record struct BasePath
 {
+    public string? Value { get; }
+    public BasePath(string? value)
+    {
+        if (value != null)
+        {
+            Debug.Assert(Path.GetFullPath(value) == value);
+        }
+        Value = value;
+    }
+
     public static BasePath Null => new(null);
     [MemberNotNullWhen(true, nameof(Value))]
     public bool HasValue => Value is not null;
+
+    public implicit operator string(BasePath self) => self.Value ?? "";
 }
 
 // TODO: Add later, because I want to be able to tag it maybe.
@@ -112,9 +125,13 @@ public readonly record struct FilePath(
         return new(format.FormatFileName(slice));
     }
 
-    public static FilePath CreateRelativeToBasePath(string basePath, string fullFilePath)
+    public static FilePath CreateRelativeToBasePath(BasePath basePath, string fullFilePath)
     {
-        return new(fullFilePath[(basePath.Length + 1) ..]);
+        if (!basePath.HasValue)
+        {
+            return new(fullFilePath);
+        }
+        return new(fullFilePath[(basePath.Value.Length + 1) ..]);
     }
 
     public static implicit operator string(FilePath self) => self.Value;
@@ -150,9 +167,13 @@ public struct RequiredDocumentData()
 
 internal struct DocumentData : IAsyncDisposable
 {
-    public DocumentData(RequiredDocumentData data) => Data = data;
+    public DocumentData(RequiredDocumentData data)
+    {
+        Data = data;
+    }
 
     public readonly RequiredDocumentData Data;
+    // public FileInfo? FileInfo;
     public Stream? ReadStream;
     public Stream? WriteStream;
 

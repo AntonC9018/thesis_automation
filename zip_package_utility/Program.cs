@@ -5,7 +5,11 @@ using System.Text.Json.Serialization;
 using System.Text.Unicode;
 using CommandDotNet;
 using DocumentDatabase;
+using FmiWebsiteInterop.Api;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using ScheduleLib.Core.Services;
+using ScheduleLib.Theses.Parsing;
 using SimpleName;
 using ThesisReview.Common;
 
@@ -16,26 +20,84 @@ sealed class Program
         return new AppRunner<Program>().Run(args);
     }
 
+    private static ServiceProvider CreateServiceProvider(Action<IServiceCollection>? configure = null)
+    {
+        var cbuilder = new ConfigurationBuilder();
+        cbuilder.SetBasePath(AppContext.BaseDirectory);
+        cbuilder.AddJsonFile("appsettings.json", optional: true, reloadOnChange: true);
+        var configuration = cbuilder.Build();
+        
+        var services = new ServiceCollection();
+        services.AddSingleton<IConfiguration>(configuration);
+        services.AddSingleton<UniquePathDocumentDb>();
+        services.AddSingleton<DocumentDb>();
+        services.AddSingleton<IDocumentDb>(sp => sp.GetRequiredService<UniquePathDocumentDb>());
+        services.AddSingleton<RelatedDocuments>();
+        services.AddSingleton<RelatedPaths>();
+        services
+            .AddOptions<ScannedThesisDocumentsRecognizerSettings>()
+            .BindConfiguration("ScannedThesisImages");
+        services.AddTransient<ScannedThesisDocumentsRecognizer>();
+        services.AddSingleton<LimitedPool<ScannedThesisDocumentsRecognizer>>();
+        services.AddSingleton<RecognizerPoolPolicy>();
+        services.AddOptions<LimitedPoolSettings<ScannedThesisDocumentsRecognizer>>().Configure(opts =>
+        {
+            opts.Count = 8;
+        });
+        services.AddScoped<ScannedThesisDocumentClassifier>();
+        services.AddSingleton<RelatedPaths>();
+        ItUsmWebsiteApi.Register(services);
+        ThesisListParser.Register(services);
+        services.AddKeyedSingleton<INameRemapper, NothingNameRemapper>(NameMappingKeys.Teacher);
+        
+        configure?.Invoke(services);
+        var sp = services.BuildServiceProvider(validateScopes: true);
+        return sp;
+    }
+
+    private sealed class NothingNameRemapper : INameRemapper
+    {
+        public ScheduleLib.Parsing.Name RemapName(ScheduleLib.Parsing.Name name)
+        {
+            return name;
+        }
+    }
+
     public async Task ClassifyDocuments(
         ClassifyDocumentsArguments args,
         CancellationToken cancellationToken)
     {
-        var images = Directory
-            .EnumerateFiles(args.ScannedImagesPath, searchPattern: "*.png")
-            .Select(x => new FileInfo(x));
-
-        var services = new ServiceCollection();
-        services.AddOptions<ScannedThesisDocumentsRecognizerSettings>().Configure(opts =>
+        await using var sp = CreateServiceProvider(services =>
         {
-            opts.TesseractTrainedModelsDataPath = args.TesseractDataPath;
+            services.Configure<ScannedThesisDocumentsRecognizerSettings>(opts =>
+            {
+                if (args.TesseractDataPath != null)
+                {
+                    opts.TesseractTrainedModelsDataPath = args.TesseractDataPath;
+                }
+            });
         });
-        services.AddTransient<ScannedThesisDocumentsRecognizer>();
-        using var sp = services.BuildServiceProvider();
         await using var scope = sp.CreateAsyncScope();
 
-        var results = await Classify(images, scope.ServiceProvider, cancellationToken);
-        results = InferDeclarationStudents(results);
-        var resultsDict = results.ToDictionary(x => x.File.Name, x => x.Info);
+        var basePath = new BasePath(Path.GetFullPath(args.ScannedImagesPath));
+        var images = Directory.EnumerateFiles(basePath, searchPattern: "*.png");
+        var db = scope.ServiceProvider.GetRequiredService<IDocumentDb>();
+        var basePathId = db.EnsureBasePath(basePath);
+        var ids = images.Select(x => db.EnsureDocument(new()
+        {
+            BasePath = basePathId,
+            DocumentFormat = Png,
+            FilePath = FilePath.CreateRelativeToBasePath(basePath: basePath, x),
+        }).Id);
+
+        var classifier = scope.ServiceProvider.GetRequiredService<ScannedThesisDocumentClassifier>();
+
+        var results = await classifier.Classify(ids, cancellationToken);
+        var resultsDict = results.ToDictionary(x =>
+        {
+            var it = db.Get(x.Id);
+            return it.FilePath.Value;
+        }, x => x.Classification);
 
         var options = new JsonSerializerOptions()
         {
@@ -47,84 +109,23 @@ sealed class Program
         Console.WriteLine(serialized);
     }
 
-    private static string Order(FileInfo f) => f.Name;
-    private readonly record struct ClassifiedImage(FileInfo File, ExtractedThesisDocumentInfo Info);
-
-    private static async Task<IEnumerable<ClassifiedImage>> Classify(
-        IEnumerable<FileInfo> images,
-        IServiceProvider sp,
-        CancellationToken cancellationToken)
-    {
-        var results = new ConcurrentBag<ClassifiedImage>();
-
-        const int concurrencyLimit = 8;
-        var pool = new LimitedPool<ScannedThesisDocumentsRecognizer>(
-            new RecognizerPoolPolicy(sp),
-            concurrencyLimit);
-
-        await Parallel.ForEachAsync(images, cancellationToken, async (image, cancellationToken) => 
-        {
-            using var recognizer = await pool.Rent(cancellationToken);
-            var output = await recognizer.Value.Recognize(image.FullName, cancellationToken);
-            if (output.Type == ThesisDocumentType.None)
-            {
-                Console.Error.WriteLine($"Could not determine the type of {image}");
-                return;
-            }
-            results.Add(new(image, output));
-        });
-
-        var ordered = results.OrderBy(x => Order(x.File));
-        return ordered;
-
-    }
-
-    private static IEnumerable<ClassifiedImage> InferDeclarationStudents(
-        IEnumerable<ClassifiedImage> input)
-    {
-        var latestTitlePage = default(ExtractedThesisDocumentInfo);
-        foreach (var (file, info) in input)
-        {
-            var result = info;
-            if (info.Type == ThesisDocumentType.TitlePage 
-                && info.StudentName != null)
-            {
-                latestTitlePage = info;
-            }
-            else if (info.Type == ThesisDocumentType.Declaration 
-                && latestTitlePage.Type != ThesisDocumentType.None
-                && info.StudentName is null)
-            {
-                result = new()
-                {
-                    Type = info.Type,
-                    DocumentLanguage = info.DocumentLanguage,
-                    StudentName = latestTitlePage.StudentName,
-                    ThesisTitle = info.ThesisTitle ?? latestTitlePage.ThesisTitle,
-                    Orientation = info.Orientation,
-                };
-            }
-            yield return new ClassifiedImage(file, result);
-        }
-    }
-
     public async Task SplitPdfPagesIntoImages(
         SplitPdfPagesArguments args,
         CancellationToken cancellationToken)
     {
-        var sourceDb = new DocumentDb();
-        var db = new UniquePathDocumentDb(sourceDb);
+        await using var sp = CreateServiceProvider();
+        await using var scope = sp.CreateAsyncScope();
         var enumOptions = new EnumerationOptions
         {
             MatchCasing = MatchCasing.CaseInsensitive,
             RecurseSubdirectories = true,
         };
 
-        var relatedDocuments = new RelatedDocuments(db);
-
+        var db = scope.ServiceProvider.GetRequiredService<UniquePathDocumentDb>();
         var batch = new List<DocumentId>();
-        foreach (var basePath in args.ScansPaths.Select(x => Path.GetFullPath(x)))
+        foreach (var scanPath in args.ScansPaths)
         {
+            var basePath = new BasePath(Path.GetFullPath(scanPath));
             var basePathId = db.EnsureBasePath(new(basePath));
 
             foreach (var filePath in Directory.EnumerateFiles(basePath, "*.pdf", enumOptions))
@@ -141,7 +142,7 @@ sealed class Program
             }
         }
 
-        var relatedPaths = new RelatedPaths(db);
+        var relatedPaths = scope.ServiceProvider.GetRequiredService<RelatedPaths>();
 
         BasePathId outputDirId;
         {
@@ -155,7 +156,7 @@ sealed class Program
             outputDirId = db.EnsureBasePath(new(outputDir));
         }
 
-        var outputLock = new object();
+        var relatedDocuments = scope.ServiceProvider.GetRequiredService<RelatedDocuments>();
 
         await Parallel.ForAsync(0, batch.Count, cancellationToken, async (i, cancellationToken) =>
         {
@@ -166,7 +167,7 @@ sealed class Program
             RegisterOutput getImageName = (int pageNumber) =>
             {
                 var fileName = $"{i}-page-{pageNumber}.png";
-                lock (outputLock)
+                lock (db.Source)
                 {
                     var image = db.GetOrAddDocument(new()
                     {
@@ -226,7 +227,7 @@ sealed class ClassifyDocumentsArguments : IArgumentModel
     public required string ScannedImagesPath { get; set; }
 
     [Option("TessData")]
-    public required string TesseractDataPath { get; set; }
+    public string? TesseractDataPath { get; set; }
 }
 
 readonly record struct ScannedImageOrder(

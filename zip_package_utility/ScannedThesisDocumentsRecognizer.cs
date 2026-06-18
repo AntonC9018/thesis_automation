@@ -1,12 +1,15 @@
+using DocumentDatabase;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.ObjectPool;
 using Microsoft.Extensions.Options;
 using ScheduleLib.Helper;
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
 using Tesseract;
+using ThesisReview.Common;
 
 public sealed class ScannedThesisDocumentsRecognizer : IDisposable
 {
@@ -1202,25 +1205,53 @@ internal readonly record struct DocumentTypeEvidence(
     ThesisDocumentType Type,
     float Score);
 
-public sealed class RecognizerPoolPolicy(IServiceProvider sp) 
-    : PooledObjectPolicy<ScannedThesisDocumentsRecognizer>
+public sealed class RecognizerPoolPolicy 
+    : PooledObjectPolicy<ScannedThesisDocumentsRecognizer>, IAsyncDisposable
 {
+    private readonly AsyncServiceScope _scope;
+
+    public IServiceProvider ServiceProvider => _scope.ServiceProvider;
+
+    public RecognizerPoolPolicy(IServiceScopeFactory f)
+    {
+        _scope = f.CreateAsyncScope();
+    }
+
     public override ScannedThesisDocumentsRecognizer Create()
     {
-        return sp.GetRequiredService<ScannedThesisDocumentsRecognizer>();
+        return ServiceProvider.GetRequiredService<ScannedThesisDocumentsRecognizer>();
     }
 
     public override bool Return(ScannedThesisDocumentsRecognizer obj)
     {
         return false;
     }
+
+    public ValueTask DisposeAsync()
+    {
+        return _scope.DisposeAsync();
+    }
 }
 
-public sealed class LimitedPool<T>(PooledObjectPolicy<T> policy, int count)
+public sealed class LimitedPoolSettings<T>
+{
+    public int Count { get; set; }
+}
+
+public sealed class LimitedPool<T>
     where T : class
 {
-    private DefaultObjectPool<T> _pool = new(policy, maximumRetained: count);
-    private readonly SemaphoreSlim _semaphore = new(count, count); 
+    public LimitedPool(
+        PooledObjectPolicy<T> policy, 
+        IOptions<LimitedPoolSettings<T>> options)
+    {
+        var count = options.Value.Count;
+        _pool = new(policy, maximumRetained: count);
+        _semaphore = new(count, count); 
+    }
+
+    private readonly DefaultObjectPool<T> _pool;
+    private readonly SemaphoreSlim _semaphore; 
 
     public async ValueTask<Helper> Rent(CancellationToken cancellationToken)
     {
@@ -1257,3 +1288,61 @@ public sealed class LimitedPool<T>(PooledObjectPolicy<T> policy, int count)
         }
     }
 }
+
+public readonly record struct ClassifiedThesisDocumentImage(DocumentId Id, ExtractedThesisDocumentInfo Classification);
+
+public sealed class ThesisDocumentClassifier(
+    LimitedPool<ScannedThesisDocumentsRecognizer> pool,
+    RelatedDocuments relatedDocuments)
+{
+    public IDocumentDb db => relatedDocuments.Source;
+
+    public async Task<IEnumerable<ClassifiedThesisDocumentImage>> Classify(
+        IEnumerable<DocumentId> images,
+        CancellationToken cancellationToken)
+    {
+        var results = new ConcurrentBag<ClassifiedThesisDocumentImage>();
+        await Parallel.ForEachAsync(images, cancellationToken, async (imageId, cancellationToken) => 
+                {
+                using var recognizer = await pool.Rent(cancellationToken);
+                var image = db.Get(imageId);
+                var output = await recognizer.Value.Recognize(image.FullPath, cancellationToken);
+                results.Add(new(imageId, output));
+                });
+
+        var withInferredStudent = results
+            .GroupBy(x => relatedDocuments.GroupKey(x.Id))
+            .SelectMany(InferDeclarationStudents);
+        return withInferredStudent;
+    }
+
+    private static IEnumerable<ClassifiedThesisDocumentImage> InferDeclarationStudents(
+            IEnumerable<ClassifiedThesisDocumentImage> input)
+    {
+        var latestTitlePage = default(ExtractedThesisDocumentInfo);
+        foreach (var (file, info) in input)
+        {
+            var result = info;
+            if (info.Type == ThesisDocumentType.TitlePage 
+                    && info.StudentName != null)
+            {
+                latestTitlePage = info;
+            }
+            else if (info.Type == ThesisDocumentType.Declaration 
+                    && latestTitlePage.Type != ThesisDocumentType.None
+                    && info.StudentName is null)
+            {
+                result = new()
+                {
+                    Type = info.Type,
+                    DocumentLanguage = info.DocumentLanguage,
+                    StudentName = latestTitlePage.StudentName,
+                    ThesisTitle = info.ThesisTitle ?? latestTitlePage.ThesisTitle,
+                    Orientation = info.Orientation,
+                };
+            }
+            yield return new ClassifiedThesisDocumentImage(file, result);
+        }
+    }
+}
+
