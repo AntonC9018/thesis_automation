@@ -1,4 +1,5 @@
 using ScheduleLib.Theses.Parsing;
+using ThesisReview;
 
 public readonly record struct LocalStudentId(int Value);
 

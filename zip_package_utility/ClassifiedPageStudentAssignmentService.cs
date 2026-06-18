@@ -1,0 +1,255 @@
+using DocumentDatabase;
+using ThesisReview;
+using ThesisReview.Common;
+
+sealed class ClassifiedPageStudentAssignmentService(
+    RelatedDocuments relatedDocuments,
+    ImageStudentLookup imageStudentLookup,
+    IDocumentDb db)
+{
+    public void AssignClassifiedPagesToStudents(
+        IReadOnlyList<ClassifiedPageInfo> classifiedPages,
+        StudentPackageCollection students,
+        StudentNameMatcher packageMatcher,
+        PackUpZipsSummary summary)
+    {
+        foreach (var group in classifiedPages.GroupBy(x => relatedDocuments.GroupKey(x.ImageId)))
+        {
+            var pages = group
+                .OrderBy(x => x.ImageId.Value)
+                .ToArray();
+            var sourcePdf = relatedDocuments.FindScannedSourcePdf(pages[0].ImageId);
+            var sourceText = sourcePdf.TryGetValue(out var sourcePdfId)
+                ? db.Get(sourcePdfId).FilePath.Value
+                : "<unknown scanned PDF>";
+            var pageMatches = pages
+                .Select(x => new PageStudentMatch(
+                    Page: x,
+                    Match: MatchClassifiedPage(x, packageMatcher)))
+                .ToArray();
+            var matchedStudentIds = pageMatches
+                .Where(x => x.Match.HasValue)
+                .Select(x => x.Match.StudentId)
+                .Distinct()
+                .ToArray();
+
+            if (matchedStudentIds.Length == 0)
+            {
+                summary.UnmatchedOrAmbiguousDocuments++;
+                var reasons = pageMatches
+                    .Where(x => !x.Match.HasValue && !string.IsNullOrWhiteSpace(x.Page.Classification.StudentName))
+                    .Select(x => $"'{x.Page.Classification.StudentName}': {x.Match.Reason}")
+                    .ToArray();
+                Console.WriteLine(
+                    $"Student match result: scanned PDF {sourceText}: skipped; " +
+                    (reasons.Length == 0 ? "no OCR student name was found" : string.Join("; ", reasons)));
+                continue;
+            }
+
+            if (matchedStudentIds.Length == 1)
+            {
+                var groupMatch = MatchClassifiedGroup(pages, packageMatcher);
+                if (!groupMatch.HasValue)
+                {
+                    summary.UnmatchedOrAmbiguousDocuments++;
+                    Console.WriteLine(
+                        $"Student match result: scanned PDF {sourceText}: skipped; {groupMatch.Reason}");
+                    continue;
+                }
+
+                var studentId = groupMatch.StudentId;
+                var student = students[studentId];
+                summary.MatchedStudentIndices.Add(studentId);
+                Console.WriteLine(
+                    $"Student match result: scanned PDF {sourceText}: " +
+                    $"matched -> '{student.StudentDisplayName}' score={groupMatch.Score:0.##}");
+                AssignPagesInSingleStudentGroup(
+                    pages: pages,
+                    student: student,
+                    studentId: studentId);
+                continue;
+            }
+
+            Console.WriteLine(
+                $"Student match result: scanned PDF {sourceText}: " +
+                $"split into {matchedStudentIds.Length} student page groups.");
+            AssignPagesInMultiStudentGroup(
+                pageMatches: pageMatches,
+                students: students,
+                summary: summary);
+        }
+    }
+
+    private static StudentMatchResult MatchClassifiedPage(
+        ClassifiedPageInfo page,
+        StudentNameMatcher matcher)
+    {
+        var studentName = page.Classification.StudentName;
+        if (string.IsNullOrWhiteSpace(studentName))
+        {
+            return StudentMatchResult.NoMatch("no OCR student name was found");
+        }
+
+        return matcher.Match(
+            rawName: studentName,
+            scope: NameNormalizer.ContainsCyrillic(studentName)
+                ? NameMatchScope.PackageCyrillic
+                : NameMatchScope.PackageLatin);
+    }
+
+    private void AssignPagesInSingleStudentGroup(
+        IReadOnlyList<ClassifiedPageInfo> pages,
+        ScannedThesisDocumentsZipState student,
+        LocalStudentId studentId)
+    {
+        foreach (var page in pages)
+        {
+            AssignPageToStudent(
+                page: page,
+                student: student,
+                studentId: studentId);
+        }
+    }
+
+    private void AssignPagesInMultiStudentGroup(
+        IReadOnlyList<PageStudentMatch> pageMatches,
+        StudentPackageCollection students,
+        PackUpZipsSummary summary)
+    {
+        foreach (var pageMatch in pageMatches)
+        {
+            var page = pageMatch.Page;
+            if (!pageMatch.Match.HasValue)
+            {
+                summary.UnmatchedOrAmbiguousDocuments++;
+                Console.WriteLine(
+                    $"Student match result: image {db.Get(page.ImageId).FilePath}: skipped; {pageMatch.Match.Reason}");
+                continue;
+            }
+
+            var studentId = pageMatch.Match.StudentId;
+            var student = students[studentId];
+            summary.MatchedStudentIndices.Add(studentId);
+            AssignPageToStudent(
+                page: page,
+                student: student,
+                studentId: studentId);
+        }
+    }
+
+    private void AssignPageToStudent(
+        ClassifiedPageInfo page,
+        ScannedThesisDocumentsZipState student,
+        LocalStudentId studentId)
+    {
+        if (!TryMapBucket(page.Classification, out var bucket))
+        {
+            Console.WriteLine(
+                $"Student match result: image {db.Get(page.ImageId).FilePath}: " +
+                $"student '{student.StudentDisplayName}' assigned, no package bucket for type={page.Classification.Type}.");
+            return;
+        }
+
+        student.Buckets[bucket].Add(page);
+        imageStudentLookup.Set(page.ImageId, studentId);
+    }
+
+    private static StudentMatchResult MatchClassifiedGroup(
+        IReadOnlyList<ClassifiedPageInfo> pages,
+        StudentNameMatcher matcher)
+    {
+        var scoreByStudent = new Dictionary<LocalStudentId, double>();
+        var reasons = new List<string>();
+
+        foreach (var page in pages)
+        {
+            var studentName = page.Classification.StudentName;
+            if (string.IsNullOrWhiteSpace(studentName))
+            {
+                continue;
+            }
+
+            var match = matcher.Match(
+                rawName: studentName,
+                scope: NameNormalizer.ContainsCyrillic(studentName)
+                    ? NameMatchScope.PackageCyrillic
+                    : NameMatchScope.PackageLatin);
+            if (!match.HasValue)
+            {
+                reasons.Add($"'{studentName}': {match.Reason}");
+                continue;
+            }
+
+            scoreByStudent.TryGetValue(match.StudentId, out var previousScore);
+            scoreByStudent[match.StudentId] = previousScore + match.Score;
+        }
+
+        if (scoreByStudent.Count == 0)
+        {
+            var reason = reasons.Count == 0
+                ? "no OCR student name was found"
+                : string.Join("; ", reasons);
+            return StudentMatchResult.NoMatch(reason);
+        }
+
+        var orderedScores = scoreByStudent
+            .OrderByDescending(x => x.Value)
+            .ToArray();
+        var best = orderedScores[0];
+        var secondScore = orderedScores.Length > 1 ? orderedScores[1].Value : 0;
+        if (best.Value < StudentNameMatcher.MinimumClearScore)
+        {
+            return StudentMatchResult.NoMatch($"low confidence score={best.Value:0.##}");
+        }
+
+        if (secondScore > 0 && best.Value - secondScore < StudentNameMatcher.MinimumScoreGap)
+        {
+            return StudentMatchResult.NoMatch(
+                $"ambiguous group match best={best.Value:0.##}, second={secondScore:0.##}");
+        }
+
+        return StudentMatchResult.Match(
+            studentId: best.Key,
+            score: best.Value);
+    }
+
+    private static bool TryMapBucket(
+        ExtractedThesisDocumentInfo info,
+        out ScannedThesisDocumentType bucket)
+    {
+        switch (info.Type)
+        {
+            case ThesisDocumentType.TitlePage:
+            {
+                bucket = info.DocumentLanguage == DocumentLanguage.Ru
+                    ? ScannedThesisDocumentType.TitlePageRu
+                    : ScannedThesisDocumentType.TitlePageRo;
+                return true;
+            }
+            case ThesisDocumentType.Declaration:
+            {
+                bucket = ScannedThesisDocumentType.Declaration;
+                return true;
+            }
+            case ThesisDocumentType.Aviz:
+            {
+                bucket = ScannedThesisDocumentType.Aviz;
+                return true;
+            }
+            case ThesisDocumentType.Formular:
+            {
+                bucket = ScannedThesisDocumentType.Formular;
+                return true;
+            }
+            default:
+            {
+                bucket = default;
+                return false;
+            }
+        }
+    }
+
+    private readonly record struct PageStudentMatch(
+        ClassifiedPageInfo Page,
+        StudentMatchResult Match);
+}

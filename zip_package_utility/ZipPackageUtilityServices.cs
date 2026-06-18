@@ -20,6 +20,7 @@ public static class ZipPackageUtilityServices
         services.AddSingleton<ImageStudentLookup>();
         services.AddSingleton<PackageStudentLookup>();
         services.AddSingleton<StudentPackageWriter>();
+        services.AddSingleton<ClassifiedPageStudentAssignmentService>();
 
         services.AddTransient<ScannedThesisDocumentsRecognizer>();
         services.AddSingleton<LimitedPool<ScannedThesisDocumentsRecognizer>>();
