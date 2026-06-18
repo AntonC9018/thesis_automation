@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Text.Encodings.Web;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using System.Text.Unicode;
 using CommandDotNet;
 using DocumentDatabase;
@@ -41,11 +42,12 @@ sealed class Program
             WriteIndented = true,
             Encoder = JavaScriptEncoder.Create(UnicodeRanges.All),
         };
+        options.Converters.Add(new JsonStringEnumConverter());
         var serialized = JsonSerializer.Serialize(resultsDict, options: options);
         Console.WriteLine(serialized);
     }
 
-    private static DateTime Order(FileInfo f) => f.CreationTime;
+    private static string Order(FileInfo f) => f.Name;
     private readonly record struct ClassifiedImage(FileInfo File, ExtractedThesisDocumentInfo Info);
 
     private static async Task<IEnumerable<ClassifiedImage>> Classify(
@@ -64,7 +66,7 @@ sealed class Program
         {
             using var recognizer = await pool.Rent(cancellationToken);
             var output = await recognizer.Value.Recognize(image.FullName, cancellationToken);
-            if (output.Type != ThesisDocumentType.None)
+            if (output.Type == ThesisDocumentType.None)
             {
                 Console.Error.WriteLine($"Could not determine the type of {image}");
                 return;
@@ -90,7 +92,7 @@ sealed class Program
                 latestTitlePage = info;
             }
             else if (info.Type == ThesisDocumentType.Declaration 
-                && latestTitlePage.Type == ThesisDocumentType.None
+                && latestTitlePage.Type != ThesisDocumentType.None
                 && info.StudentName is null)
             {
                 result = new()
