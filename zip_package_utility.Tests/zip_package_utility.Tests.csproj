@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+    <PropertyGroup>
+        <OutputType>Library</OutputType>
+    </PropertyGroup>
+
+    <ItemGroup>
+        <ProjectReference Include="..\zip_package_utility\zip_package_utility.csproj" />
+    </ItemGroup>
+
+    <Import Project="..\build\TestReferences.targets" />
+</Project>

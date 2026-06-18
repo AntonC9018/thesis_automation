@@ -7,7 +7,7 @@ namespace DocumentDatabase;
 public readonly record struct DocumentId(int Value);
 public readonly record struct BasePathId(int Value)
 {
-    public bool HasValue => Value is -1;
+    public bool HasValue => Value >= 0;
     public static BasePathId None => new(-1);
 }
 
@@ -66,6 +66,7 @@ public enum BasePathTag
     AntiplagiatReports,
     Service,
     Temp,
+    ZipPackage,
 }
 
 public struct BasePathData
@@ -94,7 +95,7 @@ public sealed class DocumentDb : IDocumentDb, IAsyncDisposable
 
     public BasePathAccessor GetBasePath(BasePathId id)
     {
-        if (id.HasValue)
+        if (!id.HasValue)
         {
             return new();
         }
@@ -111,6 +112,14 @@ public sealed class DocumentDb : IDocumentDb, IAsyncDisposable
     public DocumentAccessor Get(DocumentId id)
     {
         return new(id, this);
+    }
+
+    public IEnumerable<DocumentAccessor> GetDocuments()
+    {
+        for (var i = 0; i < _documents.Count; i++)
+        {
+            yield return Get(new(i));
+        }
     }
     
     public DocumentAccessor EnsureDocument(RequiredDocumentData data)
@@ -164,8 +173,8 @@ public readonly record struct DocumentFormat(string Extension)
 {
     public string FormatFileName(ReadOnlySpan<char> fileNameWithoutExtension) => new($"{fileNameWithoutExtension}.{Extension}");
 
-    public override string ToString() => $"{this}";
-    public string ToString(string? format, IFormatProvider? formatProvider) => $"{this}";
+    public override string ToString() => Extension;
+    public string ToString(string? format, IFormatProvider? formatProvider) => Extension;
 
     public bool TryFormat(
         Span<char> destination,
@@ -179,6 +188,8 @@ public readonly record struct DocumentFormat(string Extension)
 
     public static DocumentFormat Pdf => new("pdf");
     public static DocumentFormat Docx => new("docx");
+    public static DocumentFormat Png => new("png");
+    public static DocumentFormat Zip => new("zip");
 }
 
 public struct RequiredDocumentData()

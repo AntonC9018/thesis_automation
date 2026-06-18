@@ -26,8 +26,6 @@ using System.IO.Pipelines;
 
 sealed class Program
 {
-    private const float PdfImagePageScale = 4.27f;
-
     public static int Main(string[] args)
     {
         return new AppRunner<Program>().Run(args);
@@ -42,23 +40,10 @@ sealed class Program
         
         var services = new ServiceCollection();
         services.AddSingleton<IConfiguration>(configuration);
-        services.AddSingleton<UniquePathDocumentDb>();
-        services.AddSingleton<DocumentDb>();
-        services.AddSingleton<IDocumentDb>(sp => sp.GetRequiredService<UniquePathDocumentDb>());
-        services.AddSingleton<RelatedDocuments>();
-        services.AddSingleton<RelatedPaths>();
+        ZipPackageUtilityServices.Register(services);
         services
             .AddOptions<ScannedThesisDocumentsRecognizerSettings>()
             .BindConfiguration("ScannedThesisImages");
-        services.AddTransient<ScannedThesisDocumentsRecognizer>();
-        services.AddSingleton<LimitedPool<ScannedThesisDocumentsRecognizer>>();
-        services.AddSingleton<PooledObjectPolicy<ScannedThesisDocumentsRecognizer>, RecognizerPoolPolicy>();
-        services.AddOptions<LimitedPoolSettings<ScannedThesisDocumentsRecognizer>>().Configure(opts =>
-        {
-            opts.Count = 8;
-        });
-        services.AddScoped<ScannedThesisDocumentClassifier>();
-        services.AddSingleton<RelatedPaths>();
         ItUsmWebsiteApi.Register(services);
         ThesisListParser.Register(services);
         services.AddKeyedSingleton<INameRemapper, NothingNameRemapper>(NameMappingKeys.Teacher);
@@ -95,57 +80,64 @@ sealed class Program
         var thesesList = await ParseLicentaTheses();
 
 
-        // TODO: 
-        // This should be in an abstraction. 
-        // Put this in another file. 
-        // Use LocalStudentId instead of int as index.
-        // This should be done AFTER the inputs paths are handled.
-        var students = thesesList.Items
-            .Select(thesis => new StudentPackageState(thesis))
-            .ToList();
+        var students = StudentPackageCollection.Create(thesesList.Items);
         Console.WriteLine($"Parsed thesis workbook: {students.Count} students from {packArgs.ThesisExcelPath}");
 
         var db = scope.ServiceProvider.GetRequiredService<IDocumentDb>();
         var relatedDocuments = scope.ServiceProvider.GetRequiredService<RelatedDocuments>();
+        var imageStudentLookup = scope.ServiceProvider.GetRequiredService<ImageStudentLookup>();
+        var importService = scope.ServiceProvider.GetRequiredService<DocumentImportService>();
+        var outputBasePathService = scope.ServiceProvider.GetRequiredService<OutputBasePathService>();
+        var splitter = scope.ServiceProvider.GetRequiredService<ScannedPdfImageSplitter>();
 
-        var thesisPdfs = ImportThesisPdfDirectories(packArgs.ThesisPdfPaths, db).ToList();
+        var thesisPdfs = importService.ImportPdfPaths(
+            inputPaths: packArgs.ThesisPdfPaths,
+            basePathTag: BasePathTag.ThesisPdf);
+        foreach (var thesisPdf in thesisPdfs)
+        {
+            Console.WriteLine($"Imported thesis PDF: {db.Get(thesisPdf).FullPath}");
+        }
         var workbookMatcher = StudentNameMatcher.CreateWorkbookMatcher(students);
-        ParseAndMatchThesisPdfs(thesisPdfs, students, workbookMatcher, db, summary);
+        ParseAndMatchThesisPdfs(new(thesisPdfs), students, workbookMatcher, db, summary);
 
-        var scannedPdfIds = ImportScannedPdfDirectories(packArgs.ScannedPdfPaths, db, summary).ToList();
-        var splitImages = await SplitScannedPdfsToImages(
-            scannedPdfIds,
-            outputDir: packArgs.ScannedPngsPath,
-            // TODO: Too many params, make a scoped abstraction that injects these. Move all logic that has to do with this to another file.
-            db,
-            relatedDocuments,
-            summary,
-            cancellationToken);
-        var imageInfoById = splitImages.ToDictionary(x => x.ImageId);
+        var scannedPdfIds = importService.ImportPdfPaths(
+            inputPaths: packArgs.ScannedPdfPaths,
+            basePathTag: BasePathTag.ScannedPdf);
+        summary.ScannedPdfsProcessed = scannedPdfIds.Count;
+        foreach (var scannedPdf in scannedPdfIds)
+        {
+            Console.WriteLine($"Imported scanned PDF: {db.Get(scannedPdf).FullPath}");
+        }
+
+        var scannedPngBasePathId = outputBasePathService.EnsureOutputBasePath(
+            path: packArgs.ScannedPngsPath,
+            tag: BasePathTag.ScannedPng,
+            clean: false);
+        var splitImageIds = await splitter.SplitToImages(
+            scannedPdfIds: new(scannedPdfIds),
+            outputBasePathId: scannedPngBasePathId,
+            cancellationToken: cancellationToken);
+        summary.GeneratedImages = splitImageIds.Count;
 
         var classifier = scope.ServiceProvider.GetRequiredService<ScannedThesisDocumentClassifier>();
         var classified = (await classifier.Classify(
-                splitImages.Select(x => x.ImageId),
+                new(splitImageIds),
                 cancellationToken))
-            // Explain why tf you need this??
             .Select(x => new ClassifiedPageInfo(
                 ImageId: x.Id,
-                SplitInfo: imageInfoById[x.Id],
                 Classification: x.Classification))
-            .OrderBy(x => x.SplitInfo.SourcePdfOrder)
-            .ThenBy(x => x.SplitInfo.PageNumber)
+            .OrderBy(x => x.ImageId.Value)
             .ToList();
 
         foreach (var page in classified)
         {
-            var sourceDoc = db.Get(page.SplitInfo.SourcePdfId);
-            // If this is just going to be printed, why tf does it need to flow through
-            // the entire program without any sort of abstraction?
-            // Assume every component is separate and communicates the paths and 
-            // the files primarily via the document databse.
+            var source = relatedDocuments.FindScannedSourcePdf(page.ImageId);
+            var sourceText = source.TryGetValue(out var sourceId)
+                ? db.Get(sourceId).FilePath.Value
+                : "<unknown source>";
             Console.WriteLine(
                 "OCR classification result: " +
-                $"{sourceDoc.FilePath} page {page.SplitInfo.PageNumber}: " +
+                $"{sourceText}: " +
                 $"type={page.Classification.Type}, " +
                 $"language={page.Classification.DocumentLanguage}, " +
                 $"student='{page.Classification.StudentName ?? ""}', " +
@@ -158,19 +150,33 @@ sealed class Program
             students,
             packageMatcher,
             relatedDocuments,
+            imageStudentLookup,
             db,
             summary);
 
-        Directory.CreateDirectory(Path.GetFullPath(packArgs.OutputDir));
-        await CreateStudentPackages(
-            students,
-            // This should be registered in the db
-            // Link the items as well to the original documents via RelatedDocuments
-            // Make a helper because the BasePath creation code is going to get duplicated a lot.
-            Path.GetFullPath(packArgs.OutputDir),
-            db,
-            summary,
-            cancellationToken);
+        var packageOutputBasePathId = outputBasePathService.EnsureOutputBasePath(
+            path: packArgs.OutputDir,
+            tag: BasePathTag.ZipPackage,
+            clean: false);
+        var packageWriter = scope.ServiceProvider.GetRequiredService<StudentPackageWriter>();
+        var packageResults = await packageWriter.WritePackages(
+            students: students,
+            outputBasePathId: packageOutputBasePathId,
+            cancellationToken: cancellationToken);
+        foreach (var packageResult in packageResults)
+        {
+            var student = students[packageResult.StudentId];
+            if (packageResult.SkipReason is not null)
+            {
+                summary.SkippedPackages++;
+                Console.WriteLine(
+                    $"Package skipped: '{student.StudentDisplayName}': {packageResult.SkipReason}");
+                continue;
+            }
+
+            summary.PackagesCreated++;
+            Console.WriteLine($"Package created: {db.Get(packageResult.PackageDocumentId.Id).FullPath}");
+        }
 
         PrintSummary(summary);
         return;
@@ -204,13 +210,13 @@ sealed class Program
         });
         await using var scope = sp.CreateAsyncScope();
 
-        // Move to ImportScannedPngDirectory
         var db = scope.ServiceProvider.GetRequiredService<IDocumentDb>();
-        var ids = ImportScannedPngDirectory(Path.GetFullPath(args.ScannedImagesPath), db);
+        var importService = scope.ServiceProvider.GetRequiredService<DocumentImportService>();
+        var ids = importService.ImportPngDirectory(Path.GetFullPath(args.ScannedImagesPath));
 
         var classifier = scope.ServiceProvider.GetRequiredService<ScannedThesisDocumentClassifier>();
 
-        var results = await classifier.Classify(ids, cancellationToken);
+        var results = await classifier.Classify(new(ids), cancellationToken);
         var resultsDict = results.ToDictionary(x =>
         {
             var it = db.Get(x.Id);
@@ -227,128 +233,9 @@ sealed class Program
         Console.WriteLine(serialized);
     }
 
-    private static IEnumerable<DocumentId> ImportScannedPngDirectory(
-        string path,
-        IDocumentDb db)
-    {
-        var basePath = new BasePath(path);
-        var images = Directory.EnumerateFiles(basePath, searchPattern: "*.png");
-        var basePathId = db.EnsureBasePath(new()
-        {
-            BasePath = basePath,
-            Tag = BasePathTag.ScannedPng,
-        }).Id;
-        var ids = images.Select(x => db.EnsureDocument(new()
-        {
-            BasePath = basePathId,
-            DocumentFormat = DocumentFormat1.Png,
-            FilePath = FilePath.CreateRelativeToBasePath(basePath: basePath, x),
-        }).Id);
-        return ids;
-    }
-
-    private static IEnumerable<DocumentId> ImportThesisPdfDirectories(
-        IReadOnlyList<string> thesisPdfPaths,
-        IDocumentDb db)
-    {
-        foreach (var group in EnumeratePdfImportCandidates(thesisPdfPaths)
-                     .GroupBy(x => x.BasePath))
-        {
-            var basePath = group.Key;
-            var basePathId = db.EnsureBasePath(new()
-            {
-                BasePath = basePath,
-                Tag = BasePathTag.ThesisPdf,
-            }).Id;
-
-            foreach (var file in group.OrderBy(x => x.FilePath, StringComparer.OrdinalIgnoreCase))
-            {
-                var doc = db.EnsureDocument(new()
-                {
-                    DocumentFormat = DocumentFormat1.Pdf,
-                    FilePath = FilePath.CreateRelativeToBasePath(basePath: basePath, file.FilePath),
-                    BasePath = basePathId,
-                });
-                Console.WriteLine($"Imported thesis PDF: {doc.FullPath}");
-                yield return doc.Id;
-            }
-        }
-    }
-
-    private static IEnumerable<DocumentId> ImportScannedPdfDirectories(
-        IReadOnlyList<string> scanPaths,
-        IDocumentDb db,
-        PackUpZipsSummary summary)
-    {
-        foreach (var group in EnumeratePdfImportCandidates(scanPaths)
-                     .GroupBy(x => x.BasePath))
-        {
-            var basePath = group.Key;
-            var basePathId = db.EnsureBasePath(new()
-            {
-                BasePath = basePath,
-                Tag = BasePathTag.ScannedPdf,
-            }).Id;
-
-            foreach (var file in group.OrderBy(x => x.FilePath, StringComparer.OrdinalIgnoreCase))
-            {
-                var doc = db.EnsureDocument(new()
-                {
-                    DocumentFormat = DocumentFormat1.Pdf,
-                    FilePath = FilePath.CreateRelativeToBasePath(basePath: basePath, file.FilePath),
-                    BasePath = basePathId,
-                });
-                // This is a reusable function, why the fuck would this be here.
-                summary.ScannedPdfsProcessed++;
-                Console.WriteLine($"Imported scanned PDF: {doc.FullPath}");
-                yield return doc.Id;
-            }
-        }
-    }
-
-    private static IEnumerable<FileImportCandidate> EnumeratePdfImportCandidates(
-        IEnumerable<string> inputPaths)
-    {
-        var enumOptions = new EnumerationOptions
-        {
-            MatchCasing = MatchCasing.CaseInsensitive,
-            RecurseSubdirectories = true,
-        };
-
-        foreach (var inputPath in inputPaths)
-        {
-            var fullPath = Path.GetFullPath(inputPath);
-            if (File.Exists(fullPath))
-            {
-                var directory = Path.GetDirectoryName(fullPath)
-                    ?? throw new InvalidOperationException($"No directory for file path '{fullPath}'.");
-                yield return new(
-                    BasePath: new(Path.GetFullPath(directory)),
-                    FilePath: fullPath);
-                continue;
-            }
-
-            if (!Directory.Exists(fullPath))
-            {
-                Console.WriteLine($"PDF input path skipped because it does not exist: {fullPath}");
-                continue;
-            }
-
-            var basePath = new BasePath(fullPath);
-            foreach (var file in Directory
-                         .EnumerateFiles(fullPath, searchPattern: "*.pdf", enumOptions)
-                         .OrderBy(x => x, StringComparer.OrdinalIgnoreCase))
-            {
-                yield return new(
-                    BasePath: basePath,
-                    FilePath: file);
-            }
-        }
-    }
-
     private static void ParseAndMatchThesisPdfs(
-        IReadOnlyList<DocumentId> thesisPdfIds,
-        IReadOnlyList<StudentPackageState> students,
+        AscendingDocumentIds thesisPdfIds,
+        StudentPackageCollection students,
         StudentNameMatcher workbookMatcher,
         IDocumentDb db,
         PackUpZipsSummary summary)
@@ -394,7 +281,7 @@ sealed class Program
                 continue;
             }
 
-            var student = students[match.StudentIndex];
+            var student = students[match.StudentId];
             if (student.OriginalThesisPdfId.TryGetValue(out var existingPdfId)
                 && existingPdfId != docId)
             {
@@ -424,99 +311,36 @@ sealed class Program
         }
     }
 
-    private static async Task<IReadOnlyList<SplitImageInfo>> SplitScannedPdfsToImages(
-        IReadOnlyList<DocumentId> scannedPdfIds,
-        string outputDir,
-        IDocumentDb db,
-        RelatedDocuments relatedDocuments,
-        // THIS ARGUMENT SHOULD NOT BE HERE
-        PackUpZipsSummary summary,
-        CancellationToken cancellationToken)
-    {
-        // This should COME IN already created.
-        Directory.CreateDirectory(outputDir);
-        var outputBasePath = new BasePath(Path.GetFullPath(outputDir));
-        var outputBasePathId = db.EnsureBasePath(new()
-        {
-            BasePath = outputBasePath,
-            Tag = BasePathTag.ScannedPng,
-        }).Id;
-        var splitImages = new List<SplitImageInfo>();
-        var imageLock = new object();
-
-        await Parallel.ForAsync(0, scannedPdfIds.Count, cancellationToken, async (sourceOrder, cancellationToken) =>
-        {
-            var sourcePdfId = scannedPdfIds[sourceOrder];
-            var sourceDoc = db.Get(sourcePdfId);
-            RegisterOutput registerOutput = pageNumber =>
-            {
-                var imageFileName = $"{sourceOrder:D4}-page-{pageNumber:D4}.png";
-                DocumentAccessor imageDoc;
-                lock (imageLock)
-                {
-                    imageDoc = db.EnsureDocument(new()
-                    {
-                        BasePath = outputBasePathId,
-                        DocumentFormat = DocumentFormat1.Png,
-                        FilePath = new(imageFileName),
-                    });
-                    relatedDocuments.Add(sourcePdfId, imageDoc.Id);
-                    splitImages.Add(new(
-                        ImageId: imageDoc.Id,
-                        SourcePdfId: sourcePdfId,
-                        SourcePdfOrder: sourceOrder,
-                        PageNumber: pageNumber));
-
-                    // Should not be here 
-                    summary.GeneratedImages++;
-                }
-
-                Console.WriteLine(
-                    $"Generated PNG page: {sourceDoc.FilePath} page {pageNumber} -> {imageDoc.FilePath}");
-                return imageDoc.FullPath;
-            };
-
-            await using var inputStream = sourceDoc.OpenReadStream();
-            await PdfImageSplitter.SplitToImages(
-                pdfStream: inputStream,
-                registerOutput: registerOutput,
-                cancellationToken: cancellationToken,
-                scale: PdfImagePageScale);
-        });
-
-        return splitImages
-            .OrderBy(x => x.SourcePdfOrder)
-            .ThenBy(x => x.PageNumber)
-            .ToArray();
-    }
-
     private static void AssignClassifiedPagesToStudents(
         IReadOnlyList<ClassifiedPageInfo> classifiedPages,
-        IReadOnlyList<StudentPackageState> students,
+        StudentPackageCollection students,
         StudentNameMatcher packageMatcher,
         RelatedDocuments relatedDocuments,
+        ImageStudentLookup imageStudentLookup,
         IDocumentDb db,
         PackUpZipsSummary summary)
     {
         foreach (var group in classifiedPages.GroupBy(x => relatedDocuments.GroupKey(x.ImageId)))
         {
             var pages = group
-                .OrderBy(x => x.SplitInfo.SourcePdfOrder)
-                .ThenBy(x => x.SplitInfo.PageNumber)
+                .OrderBy(x => x.ImageId.Value)
                 .ToArray();
-            var sourceDoc = db.Get(pages[0].SplitInfo.SourcePdfId);
+            var sourcePdf = relatedDocuments.FindScannedSourcePdf(pages[0].ImageId);
+            var sourceText = sourcePdf.TryGetValue(out var sourcePdfId)
+                ? db.Get(sourcePdfId).FilePath.Value
+                : "<unknown scanned PDF>";
             var pageMatches = pages
                 .Select(x => new PageStudentMatch(
                     Page: x,
                     Match: MatchClassifiedPage(x, packageMatcher)))
                 .ToArray();
-            var matchedStudentIndices = pageMatches
+            var matchedStudentIds = pageMatches
                 .Where(x => x.Match.HasValue)
-                .Select(x => x.Match.StudentIndex)
+                .Select(x => x.Match.StudentId)
                 .Distinct()
                 .ToArray();
 
-            if (matchedStudentIndices.Length == 0)
+            if (matchedStudentIds.Length == 0)
             {
                 summary.UnmatchedOrAmbiguousDocuments++;
                 var reasons = pageMatches
@@ -524,40 +348,44 @@ sealed class Program
                     .Select(x => $"'{x.Page.Classification.StudentName}': {x.Match.Reason}")
                     .ToArray();
                 Console.WriteLine(
-                    $"Student match result: scanned PDF {sourceDoc.FilePath}: skipped; " +
+                    $"Student match result: scanned PDF {sourceText}: skipped; " +
                     (reasons.Length == 0 ? "no OCR student name was found" : string.Join("; ", reasons)));
                 continue;
             }
 
-            if (matchedStudentIndices.Length == 1)
+            if (matchedStudentIds.Length == 1)
             {
                 var groupMatch = MatchClassifiedGroup(pages, packageMatcher);
                 if (!groupMatch.HasValue)
                 {
                     summary.UnmatchedOrAmbiguousDocuments++;
                     Console.WriteLine(
-                        $"Student match result: scanned PDF {sourceDoc.FilePath}: skipped; {groupMatch.Reason}");
+                        $"Student match result: scanned PDF {sourceText}: skipped; {groupMatch.Reason}");
                     continue;
                 }
 
-                var student = students[groupMatch.StudentIndex];
-                summary.MatchedStudentIndices.Add(student.Index);
+                var studentId = groupMatch.StudentId;
+                var student = students[studentId];
+                summary.MatchedStudentIndices.Add(studentId);
                 Console.WriteLine(
-                    $"Student match result: scanned PDF {sourceDoc.FilePath}: " +
+                    $"Student match result: scanned PDF {sourceText}: " +
                     $"matched -> '{student.StudentDisplayName}' score={groupMatch.Score:0.##}");
                 AssignPagesInSingleStudentGroup(
                     pages: pages,
                     student: student,
+                    studentId: studentId,
+                    imageStudentLookup: imageStudentLookup,
                     db: db);
                 continue;
             }
 
             Console.WriteLine(
-                $"Student match result: scanned PDF {sourceDoc.FilePath}: " +
-                $"split into {matchedStudentIndices.Length} student page groups.");
+                $"Student match result: scanned PDF {sourceText}: " +
+                $"split into {matchedStudentIds.Length} student page groups.");
             AssignPagesInMultiStudentGroup(
                 pageMatches: pageMatches,
                 students: students,
+                imageStudentLookup: imageStudentLookup,
                 db: db,
                 summary: summary);
         }
@@ -583,123 +411,59 @@ sealed class Program
     private static void AssignPagesInSingleStudentGroup(
         IReadOnlyList<ClassifiedPageInfo> pages,
         StudentPackageState student,
+        LocalStudentId studentId,
+        ImageStudentLookup imageStudentLookup,
         IDocumentDb db)
     {
-        for (var i = 0; i < pages.Count; i++)
+        foreach (var page in pages)
         {
             AssignPageToStudent(
-                page: pages[i],
+                page: page,
                 student: student,
-                db: db,
-                bucketOverride: InferBucketFromNeighbors(pages, i));
+                studentId: studentId,
+                imageStudentLookup: imageStudentLookup,
+                db: db);
         }
     }
 
     private static void AssignPagesInMultiStudentGroup(
         IReadOnlyList<PageStudentMatch> pageMatches,
-        IReadOnlyList<StudentPackageState> students,
+        StudentPackageCollection students,
+        ImageStudentLookup imageStudentLookup,
         IDocumentDb db,
         PackUpZipsSummary summary)
     {
-        var currentStudentIndex = -1;
-        var previousWasTitlePage = false;
-        for (var i = 0; i < pageMatches.Count; i++)
+        foreach (var pageMatch in pageMatches)
         {
-            var pageMatch = pageMatches[i];
             var page = pageMatch.Page;
-            var nextMatchedStudentIndex = FindNextMatchedStudentIndex(pageMatches, i);
-            var bucketOverride = InferBucketFromNeighbors(
-                pages: pageMatches.Select(x => x.Page).ToArray(),
-                index: i);
-
-            var studentIndex = pageMatch.Match.HasValue
-                ? pageMatch.Match.StudentIndex
-                : -1;
-
-            if (page.Classification.Type == ThesisDocumentType.Declaration
-                && currentStudentIndex >= 0
-                && previousWasTitlePage)
-            {
-                studentIndex = currentStudentIndex;
-            }
-            else if (studentIndex < 0
-                     && bucketOverride == StudentPackageDocumentBucket.TitlePageRo
-                     && nextMatchedStudentIndex >= 0)
-            {
-                studentIndex = nextMatchedStudentIndex;
-            }
-
-            if (studentIndex < 0)
+            if (!pageMatch.Match.HasValue)
             {
                 summary.UnmatchedOrAmbiguousDocuments++;
                 Console.WriteLine(
                     $"Student match result: image {db.Get(page.ImageId).FilePath}: skipped; {pageMatch.Match.Reason}");
-                previousWasTitlePage = page.Classification.Type == ThesisDocumentType.TitlePage;
                 continue;
             }
 
-            var student = students[studentIndex];
-            summary.MatchedStudentIndices.Add(student.Index);
+            var studentId = pageMatch.Match.StudentId;
+            var student = students[studentId];
+            summary.MatchedStudentIndices.Add(studentId);
             AssignPageToStudent(
                 page: page,
                 student: student,
-                db: db,
-                bucketOverride: bucketOverride);
-
-            currentStudentIndex = studentIndex;
-            previousWasTitlePage = page.Classification.Type == ThesisDocumentType.TitlePage
-                                   || bucketOverride is StudentPackageDocumentBucket.TitlePageRo
-                                       or StudentPackageDocumentBucket.TitlePageRu;
+                studentId: studentId,
+                imageStudentLookup: imageStudentLookup,
+                db: db);
         }
-    }
-
-    private static int FindNextMatchedStudentIndex(
-        IReadOnlyList<PageStudentMatch> pageMatches,
-        int index)
-    {
-        for (var i = index + 1; i < pageMatches.Count; i++)
-        {
-            if (pageMatches[i].Match.HasValue)
-            {
-                return pageMatches[i].Match.StudentIndex;
-            }
-        }
-
-        return -1;
-    }
-
-    private static StudentPackageDocumentBucket? InferBucketFromNeighbors(
-        IReadOnlyList<ClassifiedPageInfo> pages,
-        int index)
-    {
-        var page = pages[index];
-        if (page.Classification.Type != ThesisDocumentType.None)
-        {
-            return null;
-        }
-
-        if (index + 1 < pages.Count
-            && pages[index + 1].Classification.Type == ThesisDocumentType.TitlePage
-            && pages[index + 1].Classification.DocumentLanguage == DocumentLanguage.Ru)
-        {
-            return StudentPackageDocumentBucket.TitlePageRo;
-        }
-
-        return null;
     }
 
     private static void AssignPageToStudent(
         ClassifiedPageInfo page,
         StudentPackageState student,
-        IDocumentDb db,
-        StudentPackageDocumentBucket? bucketOverride)
+        LocalStudentId studentId,
+        ImageStudentLookup imageStudentLookup,
+        IDocumentDb db)
     {
-        StudentPackageDocumentBucket bucket;
-        if (bucketOverride is { } value)
-        {
-            bucket = value;
-        }
-        else if (!TryMapBucket(page.Classification, out bucket))
+        if (!TryMapBucket(page.Classification, out var bucket))
         {
             Console.WriteLine(
                 $"Student match result: image {db.Get(page.ImageId).FilePath}: " +
@@ -708,13 +472,14 @@ sealed class Program
         }
 
         student.Buckets[bucket].Add(page);
+        imageStudentLookup.Set(page.ImageId, studentId);
     }
 
     private static StudentMatchResult MatchClassifiedGroup(
         IReadOnlyList<ClassifiedPageInfo> pages,
         StudentNameMatcher matcher)
     {
-        var scoreByStudent = new Dictionary<int, double>();
+        var scoreByStudent = new Dictionary<LocalStudentId, double>();
         var reasons = new List<string>();
 
         foreach (var page in pages)
@@ -736,8 +501,8 @@ sealed class Program
                 continue;
             }
 
-            scoreByStudent.TryGetValue(match.StudentIndex, out var previousScore);
-            scoreByStudent[match.StudentIndex] = previousScore + match.Score;
+            scoreByStudent.TryGetValue(match.StudentId, out var previousScore);
+            scoreByStudent[match.StudentId] = previousScore + match.Score;
         }
 
         if (scoreByStudent.Count == 0)
@@ -765,7 +530,7 @@ sealed class Program
         }
 
         return StudentMatchResult.Match(
-            studentIndex: best.Key,
+            studentId: best.Key,
             score: best.Value);
     }
 
@@ -793,274 +558,6 @@ sealed class Program
                 bucket = default;
                 return false;
         }
-    }
-
-    private static async Task CreateStudentPackages(
-        IReadOnlyList<StudentPackageState> students,
-        string outputDir,
-        IDocumentDb db,
-        PackUpZipsSummary summary,
-        CancellationToken cancellationToken)
-    {
-        foreach (var student in students)
-        {
-            var skipReason = GetPackageSkipReason(student);
-            if (skipReason is not null)
-            {
-                summary.SkippedPackages++;
-                Console.WriteLine(
-                    $"Package skipped: '{student.StudentDisplayName}': {skipReason}");
-                continue;
-            }
-
-            var pipe = new Pipe();
-
-            var writerTask = Task.Run(async () =>
-            {
-                await using var zipStream = pipe.Writer.AsStream(leaveOpen: false);
-                await using var archive = new ZipArchive(zipStream, ZipArchiveMode.Create, leaveOpen: true);
-
-                Task<Stream> Entry(string name)
-                {
-                    var entry = archive.CreateEntry(name);
-                    return entry.OpenAsync(cancellationToken);
-                }
-
-                {
-                    await using var e = await Entry("aviz.pdf");
-                    await WriteImagesPdf(
-                        pages: student.GetSortedPages(StudentPackageDocumentBucket.Aviz),
-                        output: e,
-                        db: db,
-                        cancellationToken);
-                }
-                {
-                    await using var e = await Entry("formular.pdf");
-                    await WriteImagesPdf(
-                        pages: student.GetSortedPages(StudentPackageDocumentBucket.Formular),
-                        output: e,
-                        db: db,
-                        cancellationToken);
-                }
-                {
-                    await using var e = await Entry("teza.pdf");
-                    await PatchThesisPdf(
-                        student: student,
-                        output: e,
-                        db: db,
-                        cancellationToken);
-                }
-            });
-
-            {
-                var teacherDir = Path.Combine(outputDir, SanitizePathSegment(student.TeacherDisplayName));
-                Directory.CreateDirectory(teacherDir);
-                var zipPath = Path.Combine(teacherDir, $"{SanitizePathSegment(student.StudentDisplayName)}.zip");
-                if (File.Exists(zipPath))
-                {
-                    File.Delete(zipPath);
-                }
-                await using var readerStream = pipe.Reader.AsStream();
-
-                var outputStream = new FileStream(zipPath, FileMode.Create, FileAccess.Write);
-                await readerStream.CopyToAsync(outputStream, cancellationToken);
-
-                summary.PackagesCreated++;
-                Console.WriteLine($"Package created: {zipPath}");
-            }
-
-        }
-    }
-
-    private static string? GetPackageSkipReason(StudentPackageState student)
-    {
-        if (!student.OriginalThesisPdfId.HasValue)
-        {
-            return "no matched original thesis PDF";
-        }
-
-        var missing = new List<string>();
-        if (student.Buckets[StudentPackageDocumentBucket.TitlePageRo].Count == 0)
-        {
-            missing.Add("Romanian title page");
-        }
-        if (student.Buckets[StudentPackageDocumentBucket.Declaration].Count == 0)
-        {
-            missing.Add("declaration");
-        }
-        if (student.Buckets[StudentPackageDocumentBucket.Aviz].Count == 0)
-        {
-            missing.Add("aviz");
-        }
-        if (student.Buckets[StudentPackageDocumentBucket.Formular].Count == 0)
-        {
-            missing.Add("formular");
-        }
-
-        return missing.Count == 0
-            ? null
-            : $"missing {string.Join(", ", missing)}";
-    }
-
-    private static void PatchThesisPdf(
-        StudentPackageState student,
-        string outputPath,
-        IDocumentDb db)
-    {
-        var originalThesisPdf = db.Get(student.OriginalThesisPdfId.Id);
-        using var originalDocument = PdfDocument.Open(originalThesisPdf.FullPath);
-        using var builder = new PdfDocumentBuilder();
-
-        AddPngPage(
-            builder: builder,
-            imagePath: db.Get(student.GetSortedPages(StudentPackageDocumentBucket.TitlePageRo)[0].ImageId).FullPath);
-
-        var russianTitlePages = student.GetSortedPages(StudentPackageDocumentBucket.TitlePageRu);
-        if (russianTitlePages.Count > 0)
-        {
-            AddPngPage(
-                builder: builder,
-                imagePath: db.Get(russianTitlePages[0].ImageId).FullPath);
-        }
-
-        var skipTitlePages = student.HasRussianOriginalTitlePage ? 2 : 1;
-        var effectiveLastPage = FindEffectiveLastPage(
-            document: originalDocument,
-            minimumPageNumber: skipTitlePages + 1);
-        var replaceOriginalDeclaration =
-            effectiveLastPage >= skipTitlePages + 1
-            && LooksLikeDeclarationPage(originalDocument.GetPage(effectiveLastPage).Text);
-        var lastPageToCopy = replaceOriginalDeclaration
-            ? effectiveLastPage - 1
-            : effectiveLastPage;
-
-        for (var pageNumber = skipTitlePages + 1; pageNumber <= lastPageToCopy; pageNumber++)
-        {
-            builder.AddPage(
-                document: originalDocument,
-                pageNumber: pageNumber);
-        }
-
-        var declarationPages = student.GetSortedPages(StudentPackageDocumentBucket.Declaration);
-        AddPngPage(
-            builder: builder,
-            imagePath: db.Get(declarationPages[0].ImageId).FullPath);
-
-        File.WriteAllBytes(outputPath, builder.Build());
-        Console.WriteLine(
-            $"Patched thesis PDF: {student.StudentDisplayName}: " +
-            $"skipTitlePages={skipTitlePages}, " +
-            $"replacedDeclaration={replaceOriginalDeclaration}, " +
-            $"output={outputPath}");
-    }
-
-    private static int FindEffectiveLastPage(
-        PdfDocument document,
-        int minimumPageNumber)
-    {
-        var pageNumber = document.NumberOfPages;
-        while (pageNumber >= minimumPageNumber
-               && IsBlankPdfPage(document.GetPage(pageNumber).Text))
-        {
-            pageNumber--;
-        }
-
-        return pageNumber;
-    }
-
-    private static bool IsBlankPdfPage(string text)
-    {
-        return string.IsNullOrWhiteSpace(text);
-    }
-
-    // TODO: Use the parser utility
-    private static bool LooksLikeDeclarationPage(string text)
-    {
-        var normalized = NormalizeDocumentTextForSearch(text);
-        return normalized.Contains("DECLARATIE PRIVIND CONTRIBUTIA", StringComparison.Ordinal)
-               || normalized.Contains("UTILIZAREA INSTRUMENTELOR DE INTELIGEN", StringComparison.Ordinal)
-               || normalized.Contains("SUBSEMNAT", StringComparison.Ordinal)
-               && normalized.Contains("DECLAR", StringComparison.Ordinal);
-    }
-
-    private static string NormalizeDocumentTextForSearch(string value)
-    {
-        var withoutDiacritics = DiacriticsHelper.RemoveDiacritics(value);
-        return Regex.Replace(withoutDiacritics.ToUpperInvariant(), @"\s+", " ").Trim();
-    }
-
-    private static async Task WriteImagesPdf(
-        IReadOnlyList<ClassifiedPageInfo> pages,
-        Stream output,
-        IDocumentDb db,
-        CancellationToken cancellationToken)
-    {
-        using var builder = new PdfDocumentBuilder();
-        foreach (var page in pages)
-        {
-            var imageDoc = db.Get(page.ImageId);
-            await using var image = imageDoc.OpenReadStream();
-            AddPngPage(builder, image);
-        }
-
-        // No overload for immediate write, have to copy.
-        var arr = builder.Build();
-        await output.WriteAsync(arr, cancellationToken);
-    }
-
-    private static void AddPngPage(
-        PdfDocumentBuilder builder,
-        Stream stream)
-    {
-        PdfPageBuilder page;
-        (float Width, float Height) dims;
-        {
-            using var skStream = new SKManagedStream(stream, disposeManagedStream: false);
-            using var codec = SKCodec.Create(skStream);
-            float width = codec.Info.Width / PdfImagePageScale;
-            float height = codec.Info.Height / PdfImagePageScale;
-            page = builder.AddPage(
-                width: width,
-                height: height);
-            dims = (width, height);
-            stream.Seek(0, SeekOrigin.Begin);
-        }
-
-        page.AddPng(
-            stream,
-            new PdfRectangle(
-                x1: 0,
-                y1: 0,
-                x2: dims.Width,
-                y2: dims.Height));
-    }
-
-    // TODO: This is way too confusing, not clear what it does at all, refactor.
-    private static string SanitizePathSegment(string value)
-    {
-        // Why is this not cached in any way? There's SearchValues
-        var invalidChars = Path.GetInvalidFileNameChars().ToHashSet();
-        var builder = new StringBuilder(value.Length);
-        var lastWasSpace = false;
-        foreach (var c in value)
-        {
-            var next = invalidChars.Contains(c) || c is '/' or '\\' or ':' ? '_' : c;
-            if (char.IsWhiteSpace(next))
-            {
-                if (!lastWasSpace)
-                {
-                    builder.Append(' ');
-                }
-                lastWasSpace = true;
-                continue;
-            }
-
-            builder.Append(next);
-            lastWasSpace = false;
-        }
-
-        var sanitized = builder.ToString().Trim().Trim('.');
-        return sanitized.Length == 0 ? "unknown" : sanitized;
     }
 
     private static void TryDeleteDirectory(string directory)
@@ -1095,97 +592,23 @@ sealed class Program
     {
         await using var sp = CreateServiceProvider();
         await using var scope = sp.CreateAsyncScope();
-        var enumOptions = new EnumerationOptions
-        {
-            MatchCasing = MatchCasing.CaseInsensitive,
-            RecurseSubdirectories = true,
-        };
+        var importService = scope.ServiceProvider.GetRequiredService<DocumentImportService>();
+        var outputBasePathService = scope.ServiceProvider.GetRequiredService<OutputBasePathService>();
+        var splitter = scope.ServiceProvider.GetRequiredService<ScannedPdfImageSplitter>();
 
-        var db = scope.ServiceProvider.GetRequiredService<UniquePathDocumentDb>();
-
-        // Move to Import ScansDirectories
-        var batch = new List<DocumentId>();
-        foreach (var scanPath in args.ScansPaths)
-        {
-            var basePath = new BasePath(Path.GetFullPath(scanPath));
-            var basePathId = db.EnsureBasePath(new(){
-                BasePath = basePath,
-                Tag = BasePathTag.ScannedPdf,
-            }).Id;
-
-            foreach (var filePath in Directory.EnumerateFiles(basePath, "*.pdf", enumOptions))
-            {
-                var added = db.TryAddDocument(new()
-                {
-                    DocumentFormat = DocumentFormat1.Pdf,
-                    BasePath = basePathId,
-                    FilePath = FilePath.CreateRelativeToBasePath(basePath, filePath),
-                }, out var doc);
-                _ = added;
-
-                batch.Add(doc.Id);
-            }
-        }
-
-        var relatedPaths = scope.ServiceProvider.GetRequiredService<RelatedPaths>();
-
-        BasePathId outputDirId;
-        {
-            var outputDir = Path.GetFullPath(args.OutputDir);
-            if (Directory.Exists(outputDir))
-            {
-                Directory.Delete(outputDir, recursive: true);
-            }
-            Directory.CreateDirectory(outputDir);
-
-            outputDirId = db.EnsureBasePath(new()
-            {
-                BasePath = new(outputDir),
-                Tag = BasePathTag.ScannedPng,
-            }).Id;
-        }
-
-        var relatedDocuments = scope.ServiceProvider.GetRequiredService<RelatedDocuments>();
-
-        await Parallel.ForAsync(0, batch.Count, cancellationToken, async (i, cancellationToken) =>
-        {
-            DocumentId docId = batch[i];
-
-            var doc = db.Get(docId);
-            var name = doc.FilePath;
-            RegisterOutput getImageName = (int pageNumber) =>
-            {
-                var fileName = $"{i}-page-{pageNumber}.png";
-                lock (db.Source)
-                {
-                    var image = db.GetOrAddDocument(new()
-                    {
-                        BasePath = outputDirId,
-                        DocumentFormat = DocumentFormat1.Png,
-                        FilePath = new(fileName),
-                    });
-                    relatedDocuments.Add(docId, image.Id);
-                    return image.FullPath;
-                }
-            };
-
-            await using var inputStream = doc.OpenReadStream();
-            await PdfImageSplitter.SplitToImages(
-                inputStream,
-                getImageName,
-                cancellationToken);
-        });
+        var scannedPdfIds = importService.ImportPdfPaths(
+            inputPaths: args.ScansPaths,
+            basePathTag: BasePathTag.ScannedPdf);
+        var outputDirId = outputBasePathService.EnsureOutputBasePath(
+            path: args.OutputDir,
+            tag: BasePathTag.ScannedPng,
+            clean: true);
+        await splitter.SplitToImages(
+            scannedPdfIds: new(scannedPdfIds),
+            outputBasePathId: outputDirId,
+            cancellationToken: cancellationToken);
     }
 }
-
-public static class FormatExtensions
-{
-    extension (DocumentFormat1)
-    {
-        public static DocumentFormat1 Png => new("png");
-    }
-}
-
 
 // For now just these fields
 sealed class ThesisData
@@ -1199,25 +622,15 @@ readonly record struct FileImportCandidate(
     BasePath BasePath,
     string FilePath);
 
-readonly record struct SplitImageInfo(
+public readonly record struct ClassifiedPageInfo(
     DocumentId ImageId,
-    // There's RelatedDocuments for this.
-    DocumentId SourcePdfId,
-    // What is the point of this? Why would we ever need this?
-    int SourcePdfOrder,
-    // Same, why??
-    int PageNumber);
-
-readonly record struct ClassifiedPageInfo(
-    DocumentId ImageId,
-    SplitImageInfo SplitInfo,
     ExtractedThesisDocumentInfo Classification);
 
 readonly record struct PageStudentMatch(
     ClassifiedPageInfo Page,
     StudentMatchResult Match);
 
-enum StudentPackageDocumentBucket
+public enum StudentPackageDocumentBucket
 {
     TitlePageRo,
     TitlePageRu,
@@ -1230,15 +643,13 @@ sealed class PackUpZipsSummary
 {
     public int ScannedPdfsProcessed;
     public int GeneratedImages;
-    public readonly HashSet<int> MatchedStudentIndices = [];
+    public readonly HashSet<LocalStudentId> MatchedStudentIndices = [];
     public int PackagesCreated;
     public int SkippedPackages;
     public int UnmatchedOrAmbiguousDocuments;
 }
 
-public readonly record struct LocalStudentId(int Index);
-
-sealed class StudentPackageState
+public sealed class StudentPackageState
 {
     public StudentPackageState(Thesis thesis)
     {
@@ -1283,12 +694,22 @@ sealed class StudentPackageState
         }
     }
 
-    public IReadOnlyList<ClassifiedPageInfo> GetSortedPages(StudentPackageDocumentBucket bucket)
+    public IReadOnlyList<ClassifiedPageInfo> GetPages(StudentPackageDocumentBucket bucket)
     {
         return Buckets[bucket]
-            .OrderBy(x => x.SplitInfo.SourcePdfOrder)
-            .ThenBy(x => x.SplitInfo.PageNumber)
+            .OrderBy(x => x.ImageId.Value)
             .ToArray();
+    }
+
+    public IEnumerable<DocumentId> GetAllPackageImageIds()
+    {
+        foreach (var bucket in Buckets)
+        {
+            foreach (var page in bucket.Value)
+            {
+                yield return page.ImageId;
+            }
+        }
     }
 
     private static OneForEachEnumMemberArray<StudentPackageDocumentBucket, List<ClassifiedPageInfo>> CreateBuckets()
@@ -1324,18 +745,18 @@ readonly record struct NormalizedName(
 }
 
 readonly record struct StudentMatchResult(
-    int StudentIndex,
+    LocalStudentId StudentId,
     double Score,
     string Reason)
 {
-    public bool HasValue => StudentIndex >= 0;
+    public bool HasValue => StudentId.Value >= 0;
 
     public static StudentMatchResult Match(
-        int studentIndex,
+        LocalStudentId studentId,
         double score)
     {
         return new(
-            StudentIndex: studentIndex,
+            StudentId: studentId,
             Score: score,
             Reason: "");
     }
@@ -1343,14 +764,14 @@ readonly record struct StudentMatchResult(
     public static StudentMatchResult NoMatch(string reason)
     {
         return new(
-            StudentIndex: -1,
+            StudentId: new(-1),
             Score: 0,
             Reason: reason);
     }
 }
 
 readonly record struct StudentNameAlias(
-    int StudentIndex,
+    LocalStudentId StudentId,
     string DisplayName,
     NormalizedName Normalized,
     bool IsWorkbookName);
@@ -1367,14 +788,15 @@ sealed class StudentNameMatcher
         _aliases = aliases;
     }
 
-    public static StudentNameMatcher CreateWorkbookMatcher(IReadOnlyList<StudentPackageState> students)
+    public static StudentNameMatcher CreateWorkbookMatcher(StudentPackageCollection students)
     {
         var aliases = new List<StudentNameAlias>();
-        foreach (var student in students)
+        foreach (var studentId in students.Ids)
         {
+            var student = students[studentId];
             AddAlias(
                 aliases: aliases,
-                studentIndex: student.Index,
+                studentId: studentId,
                 displayName: student.StudentDisplayName,
                 isWorkbookName: true);
         }
@@ -1382,21 +804,22 @@ sealed class StudentNameMatcher
         return new(aliases);
     }
 
-    public static StudentNameMatcher CreatePackageMatcher(IReadOnlyList<StudentPackageState> students)
+    public static StudentNameMatcher CreatePackageMatcher(StudentPackageCollection students)
     {
         var aliases = new List<StudentNameAlias>();
-        foreach (var student in students)
+        foreach (var studentId in students.Ids)
         {
+            var student = students[studentId];
             AddAlias(
                 aliases: aliases,
-                studentIndex: student.Index,
+                studentId: studentId,
                 displayName: student.StudentDisplayName,
                 isWorkbookName: true);
             foreach (var alias in student.LatinAliases)
             {
                 AddAlias(
                     aliases: aliases,
-                    studentIndex: student.Index,
+                    studentId: studentId,
                     displayName: alias,
                     isWorkbookName: false);
             }
@@ -1404,7 +827,7 @@ sealed class StudentNameMatcher
             {
                 AddAlias(
                     aliases: aliases,
-                    studentIndex: student.Index,
+                    studentId: studentId,
                     displayName: alias,
                     isWorkbookName: false);
             }
@@ -1423,7 +846,7 @@ sealed class StudentNameMatcher
             return StudentMatchResult.NoMatch($"invalid OCR name '{rawName}'");
         }
 
-        var candidateScores = new Dictionary<int, (double Score, string Alias)>();
+        var candidateScores = new Dictionary<LocalStudentId, (double Score, string Alias)>();
         var candidateCount = 0;
         foreach (var alias in _aliases)
         {
@@ -1439,10 +862,10 @@ sealed class StudentNameMatcher
                 continue;
             }
 
-            if (!candidateScores.TryGetValue(alias.StudentIndex, out var previous)
+            if (!candidateScores.TryGetValue(alias.StudentId, out var previous)
                 || score > previous.Score)
             {
-                candidateScores[alias.StudentIndex] = (score, alias.DisplayName);
+                candidateScores[alias.StudentId] = (score, alias.DisplayName);
             }
         }
 
@@ -1474,7 +897,7 @@ sealed class StudentNameMatcher
         }
 
         return StudentMatchResult.Match(
-            studentIndex: best.Key,
+            studentId: best.Key,
             score: best.Value.Score);
     }
 
@@ -1496,7 +919,7 @@ sealed class StudentNameMatcher
 
     private static void AddAlias(
         List<StudentNameAlias> aliases,
-        int studentIndex,
+        LocalStudentId studentId,
         string displayName,
         bool isWorkbookName)
     {
@@ -1507,14 +930,14 @@ sealed class StudentNameMatcher
         }
 
         if (aliases.Any(x =>
-                x.StudentIndex == studentIndex
+                x.StudentId == studentId
                 && x.Normalized.Ordered == normalized.Ordered))
         {
             return;
         }
 
         aliases.Add(new(
-            StudentIndex: studentIndex,
+            StudentId: studentId,
             DisplayName: displayName,
             Normalized: normalized,
             IsWorkbookName: isWorkbookName));
@@ -1832,4 +1255,3 @@ public sealed class NothingNameRemapper : INameRemapper
         return name;
     }
 }
-

@@ -25,35 +25,52 @@ public sealed class RelatedDocuments(IDocumentDb db)
         return new(documentId, gid);
     }
 
+    public HashSet<DocumentId> GetGroup(DocumentId documentId)
+    {
+        return GetOrCreateSet(documentId).Docs;
+    }
+
     public void Add(DocumentId a, DocumentId b)
     {
         _relations.EnsureCapacity(_relations.Count + 2);
-        ref var seta = ref CollectionsMarshal.GetValueRefOrAddDefault(_relations, a, out bool existsa);
-        ref var setb = ref CollectionsMarshal.GetValueRefOrAddDefault(_relations, b, out bool existsb);
-        Set set;
-        if (!existsa && !existsb)
+        var existsA = _relations.TryGetValue(a, out var setA);
+        var existsB = _relations.TryGetValue(b, out var setB);
+
+        if (!existsA && !existsB)
         {
-            var gid = NextGroupId();
-            set = new(gid, [a, b]);
-        }
-        else if (existsa)
-        {
-            set = seta!;
-            set.Docs.Add(b);
-        }
-        else
-        {
-            set = setb!;
-            set.Docs.Add(a);
+            var set = new Set(NextGroupId(), [a, b]);
+            _relations.Add(a, set);
+            _relations.Add(b, set);
+            return;
         }
 
-        if (!existsa)
+        if (existsA && !existsB)
         {
-            seta = set;
+            setA.Docs.Add(b);
+            _relations.Add(b, setA);
+            return;
         }
-        if (!existsb)
+
+        if (!existsA)
         {
-            setb = set;
+            setB.Docs.Add(a);
+            _relations.Add(a, setB);
+            return;
+        }
+
+        if (setA.Docs == setB.Docs)
+        {
+            return;
+        }
+
+        foreach (var documentId in setB.Docs)
+        {
+            setA.Docs.Add(documentId);
+        }
+
+        foreach (var documentId in setA.Docs)
+        {
+            _relations[documentId] = setA;
         }
     }
 
@@ -114,6 +131,78 @@ public sealed class RelatedDocuments(IDocumentDb db)
 
         return tempDoc.Id;
     }
+
+    private Set GetOrCreateSet(DocumentId documentId)
+    {
+        ref var related = ref CollectionsMarshal.GetValueRefOrAddDefault(
+            _relations,
+            documentId,
+            out bool exists);
+        if (!exists)
+        {
+            related = new(NextGroupId(), [documentId]);
+        }
+
+        return related;
+    }
+}
+
+public static class RelatedDocumentsExtensions
+{
+    extension (RelatedDocuments relatedDocuments)
+    {
+        public IEnumerable<DocumentId> FindImages(DocumentId documentId)
+        {
+            return relatedDocuments
+                .GetGroup(documentId)
+                .OrderBy(x => x.Value)
+                .Where(x => relatedDocuments.Source.Get(x).Format == DocumentFormat.Png);
+        }
+
+        public OptionalDocumentId FindScannedSourcePdf(DocumentId documentId)
+        {
+            return FindPdfWithBasePathTagCore(
+                relatedDocuments,
+                documentId,
+                BasePathTag.ScannedPdf);
+        }
+
+        public OptionalDocumentId FindOriginalThesisPdf(DocumentId documentId)
+        {
+            return FindPdfWithBasePathTagCore(
+                relatedDocuments,
+                documentId,
+                BasePathTag.ThesisPdf);
+        }
+
+        public OptionalDocumentId FindPdfWithBasePathTag(
+            DocumentId documentId,
+            BasePathTag basePathTag)
+        {
+            return FindPdfWithBasePathTagCore(
+                relatedDocuments,
+                documentId,
+                basePathTag);
+        }
+    }
+
+    private static OptionalDocumentId FindPdfWithBasePathTagCore(
+        RelatedDocuments relatedDocuments,
+        DocumentId documentId,
+        BasePathTag basePathTag)
+    {
+        foreach (var relatedId in relatedDocuments.GetGroup(documentId).OrderBy(x => x.Value))
+        {
+            var document = relatedDocuments.Source.Get(relatedId);
+            if (document.Format == DocumentFormat.Pdf
+                && document.BasePath.Tag == basePathTag)
+            {
+                return relatedId;
+            }
+        }
+
+        return OptionalDocumentId.Null;
+    }
 }
 
 public readonly record struct DocumentGroupKey(DocumentId DocumentId, DocumentGroupId GroupId) 
@@ -150,5 +239,3 @@ public readonly record struct DocumentGroupId(int Value)
     [MemberNotNullWhen(true, nameof(Value))]
     public bool HasValue => Value >= 0;
 }
-
-

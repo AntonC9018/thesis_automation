@@ -1295,16 +1295,17 @@ public readonly record struct ClassifiedThesisDocumentImage(
 
 public sealed class ScannedThesisDocumentClassifier(
     LimitedPool<ScannedThesisDocumentsRecognizer> pool,
-    RelatedDocuments relatedDocuments)
+    RelatedDocuments relatedDocuments,
+    ScannedImageDataLookup imageDataLookup)
 {
     public IDocumentDb db => relatedDocuments.Source;
 
-    public async Task<IEnumerable<ClassifiedThesisDocumentImage>> Classify(
-        IEnumerable<DocumentId> images,
+    public async Task<IReadOnlyList<ClassifiedThesisDocumentImage>> Classify(
+        DocumentIdsParameter images,
         CancellationToken cancellationToken)
     {
         var results = new ConcurrentBag<ClassifiedThesisDocumentImage>();
-        await Parallel.ForEachAsync(images, cancellationToken, async (imageId, cancellationToken) => 
+        await Parallel.ForEachAsync(images.Ids, cancellationToken, async (imageId, cancellationToken) => 
         {
             using var recognizer = await pool.Rent(cancellationToken);
             var image = db.Get(imageId);
@@ -1314,32 +1315,49 @@ public sealed class ScannedThesisDocumentClassifier(
 
         var withInferredStudent = results
             .GroupBy(x => relatedDocuments.GroupKey(x.Id))
-            .SelectMany(InferDeclarationStudents);
+            .SelectMany(InferDeclarationStudents)
+            .OrderBy(x => x.Id.Value)
+            .ToArray();
+        foreach (var image in withInferredStudent)
+        {
+            imageDataLookup.Set(image);
+        }
+
         return withInferredStudent;
     }
 
     private static IEnumerable<ClassifiedThesisDocumentImage> InferDeclarationStudents(
             IEnumerable<ClassifiedThesisDocumentImage> input)
     {
-        var latestTitlePage = default(ExtractedThesisDocumentInfo);
-        foreach (var (file, info) in input)
+        var items = input.ToArray();
+        // Declarations are always Romanian. If OCR missed the declaration name,
+        // infer it only from the Romanian title page in the same related group.
+        var romanianTitlePageNames = items
+            .Select(x => x.Classification)
+            .Where(x =>
+                x.Type == ThesisDocumentType.TitlePage
+                && x.DocumentLanguage == DocumentLanguage.Ro
+                && x.StudentName != null)
+            .Select(x => x.StudentName!)
+            .Distinct(StringComparer.Ordinal)
+            .ToArray();
+        var inferredDeclarationName = romanianTitlePageNames.Length == 1
+            ? romanianTitlePageNames[0]
+            : null;
+
+        foreach (var (file, info) in items)
         {
             var result = info;
-            if (info.Type == ThesisDocumentType.TitlePage 
-                    && info.StudentName != null)
-            {
-                latestTitlePage = info;
-            }
-            else if (info.Type == ThesisDocumentType.Declaration 
-                    && latestTitlePage.Type != ThesisDocumentType.None
-                    && info.StudentName is null)
+            if (info.Type == ThesisDocumentType.Declaration
+                && info.StudentName is null
+                && inferredDeclarationName is not null)
             {
                 result = new()
                 {
                     Type = info.Type,
                     DocumentLanguage = info.DocumentLanguage,
-                    StudentName = latestTitlePage.StudentName,
-                    ThesisTitle = info.ThesisTitle ?? latestTitlePage.ThesisTitle,
+                    StudentName = inferredDeclarationName,
+                    ThesisTitle = info.ThesisTitle,
                     Orientation = info.Orientation,
                 };
             }
@@ -1347,4 +1365,3 @@ public sealed class ScannedThesisDocumentClassifier(
         }
     }
 }
-

@@ -21,19 +21,37 @@ public static class DocumentDbExtensions
         {
             return db.Source.GetBasePath(id);
         }
+
+        public IEnumerable<DocumentAccessor> GetDocuments()
+        {
+            return db.Source.GetDocuments();
+        }
+
+        public IEnumerable<DocumentAccessor> GetDocuments(BasePathId basePathId)
+        {
+            foreach (var document in db.Source.GetDocuments())
+            {
+                if (document.BasePathId == basePathId)
+                {
+                    yield return document;
+                }
+            }
+        }
     }
 }
 
 public sealed class UniquePathDocumentDb(DocumentDb _impl) : IDocumentDb
 {
-    private readonly Dictionary<FilePath, DocumentId> _documentByPath = new();
+    private readonly Dictionary<DocumentPathKey, DocumentId> _documentByPath = new();
     private readonly Dictionary<BasePath, BasePathId> _basePaths = new();
 
     public DocumentDb Source => _impl;
 
-    public DocumentAccessor? GetByFilePath(FilePath path)
+    public DocumentAccessor? GetByFilePath(
+        BasePathId basePath,
+        FilePath path)
     {
-        if (_documentByPath.TryGetValue(path, out var id))
+        if (_documentByPath.TryGetValue(new(basePath, path), out var id))
         {
             var ret = Source.Get(id);
             return ret;
@@ -43,7 +61,10 @@ public sealed class UniquePathDocumentDb(DocumentDb _impl) : IDocumentDb
 
     public bool TryAddDocument(RequiredDocumentData data, out DocumentAccessor doc)
     {
-        ref var id = ref CollectionsMarshal.GetValueRefOrAddDefault(_documentByPath, data.FilePath, out var exists);
+        ref var id = ref CollectionsMarshal.GetValueRefOrAddDefault(
+            _documentByPath,
+            new(data.BasePath, data.FilePath),
+            out var exists);
         if (exists)
         {
             doc = _impl.Get(id);
@@ -89,3 +110,6 @@ public sealed class UniquePathDocumentDb(DocumentDb _impl) : IDocumentDb
     }
 }
 
+public readonly record struct DocumentPathKey(
+    BasePathId BasePath,
+    FilePath FilePath);

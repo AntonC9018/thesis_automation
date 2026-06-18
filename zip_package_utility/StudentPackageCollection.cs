@@ -1,0 +1,43 @@
+using ScheduleLib.Theses.Parsing;
+
+public readonly record struct LocalStudentId(int Value);
+
+public sealed class StudentPackageCollection
+{
+    private readonly List<StudentPackageState> _students = new();
+
+    public int Count => _students.Count;
+
+    public StudentPackageState this[LocalStudentId id] => _students[id.Value];
+
+    public LocalStudentId Add(StudentPackageState student)
+    {
+        var id = new LocalStudentId(_students.Count);
+        _students.Add(student);
+        return id;
+    }
+
+    public IEnumerable<LocalStudentId> Ids
+    {
+        get
+        {
+            for (var i = 0; i < _students.Count; i++)
+            {
+                yield return new(i);
+            }
+        }
+    }
+
+    public IEnumerable<StudentPackageState> Values => _students;
+
+    public static StudentPackageCollection Create(IEnumerable<Thesis> theses)
+    {
+        var result = new StudentPackageCollection();
+        foreach (var thesis in theses)
+        {
+            result.Add(new(thesis));
+        }
+
+        return result;
+    }
+}

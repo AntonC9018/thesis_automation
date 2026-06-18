@@ -1,34 +1,51 @@
 using System.Runtime.InteropServices;
 using DocumentDatabase;
 
-sealed class RelatedPaths(IDocumentDb db)
+public sealed class RelatedPaths
 {
-    private readonly Dictionary<BasePathId, BasePathId> _relations = new();
+    private readonly Dictionary<BasePathId, HashSet<BasePathId>> _relations = new();
 
     public BasePathId? GetRelation(BasePathId self)
     {
         if (_relations.TryGetValue(self, out var ret))
         {
-            return ret;
+            return ret.FirstOrDefault(x => x != self);
         }
         return null;
+    }
+
+    public HashSet<BasePathId> GetGroup(BasePathId basePathId)
+    {
+        ref var group = ref CollectionsMarshal.GetValueRefOrAddDefault(
+            _relations,
+            basePathId,
+            out var exists);
+        if (!exists)
+        {
+            group = [basePathId];
+        }
+
+        return group!;
     }
 
     public void Add(BasePathId a, BasePathId b)
     {
         _relations.EnsureCapacity(_relations.Count + 2);
-        ref var seta = ref CollectionsMarshal.GetValueRefOrAddDefault(_relations, a, out bool existsa);
-        ref var setb = ref CollectionsMarshal.GetValueRefOrAddDefault(_relations, b, out bool existsb);
-
-        if (existsa || existsb)
+        var groupA = GetGroup(a);
+        var groupB = GetGroup(b);
+        if (groupA == groupB)
         {
-            var source = db.Source;
-            var apath = source.GetBasePath(a);
-            var bpath = source.GetBasePath(b);
-            throw new NotSupportedException($"Make sure only one relation is in place. Paths '{apath}' and '{bpath}'");
+            return;
         }
-        seta = b;
-        setb = a;
+
+        foreach (var basePathId in groupB)
+        {
+            groupA.Add(basePathId);
+        }
+
+        foreach (var basePathId in groupA)
+        {
+            _relations[basePathId] = groupA;
+        }
     }
 }
-
