@@ -1291,7 +1291,7 @@ public sealed class LimitedPool<T>
 
 public readonly record struct ClassifiedThesisDocumentImage(DocumentId Id, ExtractedThesisDocumentInfo Classification);
 
-public sealed class ThesisDocumentClassifier(
+public sealed class ScannedThesisDocumentClassifier(
     LimitedPool<ScannedThesisDocumentsRecognizer> pool,
     RelatedDocuments relatedDocuments)
 {

@@ -43,7 +43,7 @@ public readonly record struct BasePath
     [MemberNotNullWhen(true, nameof(Value))]
     public bool HasValue => Value is not null;
 
-    public implicit operator string(BasePath self) => self.Value ?? "";
+    public static implicit operator string(BasePath self) => self.Value ?? "";
 }
 
 // TODO: Add later, because I want to be able to tag it maybe.

@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -8,6 +7,7 @@ using DocumentDatabase;
 using FmiWebsiteInterop.Api;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.ObjectPool;
 using ScheduleLib.Core.Services;
 using ScheduleLib.Theses.Parsing;
 using SimpleName;
@@ -39,7 +39,7 @@ sealed class Program
             .BindConfiguration("ScannedThesisImages");
         services.AddTransient<ScannedThesisDocumentsRecognizer>();
         services.AddSingleton<LimitedPool<ScannedThesisDocumentsRecognizer>>();
-        services.AddSingleton<RecognizerPoolPolicy>();
+        services.AddSingleton<PooledObjectPolicy<ScannedThesisDocumentsRecognizer>, RecognizerPoolPolicy>();
         services.AddOptions<LimitedPoolSettings<ScannedThesisDocumentsRecognizer>>().Configure(opts =>
         {
             opts.Count = 8;
@@ -86,7 +86,7 @@ sealed class Program
         var ids = images.Select(x => db.EnsureDocument(new()
         {
             BasePath = basePathId,
-            DocumentFormat = Png,
+            DocumentFormat = DocumentFormat1.Png,
             FilePath = FilePath.CreateRelativeToBasePath(basePath: basePath, x),
         }).Id);
 
@@ -132,7 +132,7 @@ sealed class Program
             {
                 var added = db.TryAddDocument(new()
                 {
-                    DocumentFormat = DocumentFormat.Pdf,
+                    DocumentFormat = DocumentFormat1.Pdf,
                     BasePath = basePathId,
                     FilePath = FilePath.CreateRelativeToBasePath(basePath, filePath),
                 }, out var doc);
@@ -172,7 +172,7 @@ sealed class Program
                     var image = db.GetOrAddDocument(new()
                     {
                         BasePath = outputDirId,
-                        DocumentFormat = Png,
+                        DocumentFormat = DocumentFormat1.Png,
                         FilePath = new(fileName),
                     });
                     relatedDocuments.Add(docId, image.Id);
@@ -190,8 +190,14 @@ sealed class Program
             await doc.CloseReadStream(cancellationToken);
         });
     }
+}
 
-    public static DocumentFormat Png => new("png");
+public static class FormatExtensions
+{
+    extension (DocumentFormat1)
+    {
+        public static DocumentFormat1 Png => new("png");
+    }
 }
 
 
