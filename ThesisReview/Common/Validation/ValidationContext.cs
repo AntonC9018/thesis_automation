@@ -127,23 +127,23 @@ public sealed class PageCountValidator<TModel>(
         var failedDocs = GetFailedDocs(p.ErrorSink);
         var db = p.Batch.Db;
         var errorSink = p.ErrorSink;
-        await Parallel.ForEachAsync(p.Batch.Documents.AsEnumerable(), p.CancellationToken, (doc, cancellationToken) =>
+        await Parallel.ForEachAsync(p.Batch.Documents.AsEnumerable(), p.CancellationToken, async (doc, cancellationToken) =>
         {
             var optionalPdfDocId = _relatedDocuments.Get(doc.OutputDocumentId, DocumentFormat.Pdf);
             if (!optionalPdfDocId.TryGetValue(out var pdfDocId))
             {
-                return ValueTask.CompletedTask;
+                return;
             }
 
             if (failedDocs.Contains(pdfDocId) || failedDocs.Contains(doc.OutputDocumentId))
             {
-                return ValueTask.CompletedTask;
+                return;
             }
             
             // TODO: Can parallelize
             var pdfDoc = db.Get(pdfDocId);
             // Safe, because these don't overlap
-            var readStream = pdfDoc.ReadStream();
+            await using var readStream = pdfDoc.OpenReadStream();
             int pageCount;
             try
             {
@@ -155,7 +155,7 @@ public sealed class PageCountValidator<TModel>(
                     DocumentId: pdfDocId,
                     RecordedException: e,
                     Reason: ErrorReason.OutputError));
-                return ValueTask.CompletedTask;
+                return;
             }
 
             if (pageCount != 1)
@@ -165,7 +165,7 @@ public sealed class PageCountValidator<TModel>(
                     ActualPageCount: pageCount);
                 errorSink.Add(err);
             }
-            return ValueTask.CompletedTask;
+            return;
         });
     }
 

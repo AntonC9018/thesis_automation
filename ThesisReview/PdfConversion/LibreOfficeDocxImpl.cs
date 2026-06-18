@@ -113,7 +113,6 @@ public sealed class LibreOfficeDocxPdfConverter : IDocxPdfConverter
             foreach (var i in preparedInputs)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                await i.OutputDocument.CloseStreams(cancellationToken);
 
                 if (!File.Exists(i.ExpectedPdfPath))
                 {

@@ -124,12 +124,6 @@ public sealed class DocumentDb : IDocumentDb, IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
-        for (int i = 0; i < _documents.Count; i++)
-        {
-            var id = new DocumentId(i);
-            var doc = Get(id);
-            await doc.CloseStreams(CancellationToken.None);
-        }
     }
 }
 

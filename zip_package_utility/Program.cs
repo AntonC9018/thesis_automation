@@ -292,14 +292,11 @@ sealed class Program
                 }
             };
 
-            var inputStream = doc.ReadStream();
+            await using var inputStream = doc.OpenReadStream();
             await PdfImageSplitter.SplitToImages(
                 inputStream,
                 getImageName,
                 cancellationToken);
-
-            // Requerying again, because the naming func adds files
-            await doc.CloseReadStream(cancellationToken);
         });
     }
 }
