@@ -203,19 +203,9 @@ internal struct DocumentData : IAsyncDisposable
 
     public readonly RequiredDocumentData Data;
     // public FileInfo? FileInfo;
-    public Stream? ReadStream;
-    public Stream? WriteStream;
 
     public async ValueTask DisposeAsync()
     {
-        if (ReadStream != null)
-        {
-            await ReadStream.DisposeAsync();
-        }
-        if (WriteStream != null)
-        {
-            await WriteStream.DisposeAsync();
-        }
     }
 }
 
@@ -234,20 +224,16 @@ public readonly record struct DocumentAccessor
 
     public DocumentFormat Format => Data.Data.DocumentFormat;
 
-    public Stream ReadStream()
+    public Stream OpenReadStream()
     {
         ref var data = ref Data;
-        if (data.ReadStream is { } s)
-        {
-            return s;
-        }
 
-        data.ReadStream = new FileStream(
+        var ret = new FileStream(
             FullPath,
             FileMode.Open,
             FileAccess.Read,
             FileShare.ReadWrite);
-        return data.ReadStream;
+        return ret;
     }
 
     // public ValueTask<Stream> WriteStream(CancellationToken cancellationToken)
@@ -286,47 +272,6 @@ public readonly record struct DocumentAccessor
         {
             var bp = Database.GetBasePath(BasePathId);
             return bp;
-        }
-    }
-
-    private ValueTask CloseStream(ref Stream? stream)
-    {
-        if (stream is { } s)
-        {
-            stream = null;
-            return s.DisposeAsync();
-        }
-        return ValueTask.CompletedTask;
-    }
-
-    public ValueTask CloseReadStream(CancellationToken cancellationToken)
-    {
-        _ = cancellationToken;
-        return CloseStream(ref Data.ReadStream);
-    }
-    public ValueTask CloseWriteStream(CancellationToken cancellationToken)
-    {
-        _ = cancellationToken;
-        return CloseStream(ref Data.WriteStream);
-    }
-
-    public ValueTask CloseStreams(CancellationToken cancellationToken)
-    {
-        _ = cancellationToken;
-
-        ref var data = ref Data;
-        var closeWrite = CloseStream(ref Data.WriteStream);
-        var closeRead = CloseStream(ref Data.ReadStream);
-        // if (closeWrite.IsCompleted && closeRead.IsCompleted)
-        // {
-        //     return ValueTask.CompletedTask;
-        // }
-        return Await();
-
-        async ValueTask Await()
-        {
-            await closeWrite;
-            await closeRead;
         }
     }
 }

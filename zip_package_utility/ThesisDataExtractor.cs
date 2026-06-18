@@ -1,9 +1,10 @@
 using System.Text.RegularExpressions;
+using ThesisReview;
 using UglyToad.PdfPig;
 
 public sealed record ThesisTitlePageData(
     int PageNumber,
-    string Language,
+    WrittenThesisLanguage Language,
     string? University,
     string? Faculty,
     string? Department,
@@ -55,13 +56,13 @@ public static class ThesisTitlePageReader
         var lang = DetectLanguage(lines);
 
         var university = FirstLineContaining(lines,
-            lang == "ru" ? "УНИВЕРСИТЕТ" : "UNIVERSITATEA");
+            lang == WrittenThesisLanguage.Ru ? "УНИВЕРСИТЕТ" : "UNIVERSITATEA");
 
         var faculty = FirstLineContaining(lines,
-            lang == "ru" ? "ФАКУЛЬТЕТ" : "FACULTATEA");
+            lang == WrittenThesisLanguage.Ru ? "ФАКУЛЬТЕТ" : "FACULTATEA");
 
         var department = FirstLineContaining(lines,
-            lang == "ru" ? "ДЕПАРТАМЕНТ" : "DEPARTAMENT");
+            lang == WrittenThesisLanguage.Ru ? "ДЕПАРТАМЕНТ" : "DEPARTAMENT");
 
         var specialtyIndex = Array.FindIndex(lines, x => SpecialtyRegex.IsMatch(x));
         var specialty = specialtyIndex >= 0 ? lines[specialtyIndex] : null;
@@ -73,20 +74,20 @@ public static class ThesisTitlePageReader
             : null;
 
         var departmentHead = FindPersonAfterLabel(lines,
-            lang == "ru" ? "Директор департамента" : "Director de departament",
-            lang == "ru" ? "Научный руководитель" : "Conducător științific");
+            lang == WrittenThesisLanguage.Ru ? "Директор департамента" : "Director de departament",
+            lang == WrittenThesisLanguage.Ru ? "Научный руководитель" : "Conducător științific");
 
         departmentHead ??= FindPersonAfterLabel(lines,
-            lang == "ru" ? "Директор департамента" : "Șef de departament",
-            lang == "ru" ? "Научный руководитель" : "Conducător științific");
+            lang == WrittenThesisLanguage.Ru ? "Директор департамента" : "Șef de departament",
+            lang == WrittenThesisLanguage.Ru ? "Научный руководитель" : "Conducător științific");
 
         var advisor = FindPersonAfterLabel(lines,
-            lang == "ru" ? "Научный руководитель" : "Conducător științific",
-            lang == "ru" ? "Автор" : "Autor");
+            lang == WrittenThesisLanguage.Ru ? "Научный руководитель" : "Conducător științific",
+            lang == WrittenThesisLanguage.Ru ? "Автор" : "Autor");
 
         var authorLine = FindPersonAfterLabel(lines,
-            lang == "ru" ? "Автор" : "Autor",
-            lang == "ru" ? "КИШИНЕВ" : "Chișinău");
+            lang == WrittenThesisLanguage.Ru ? "Автор" : "Autor",
+            lang == WrittenThesisLanguage.Ru ? "КИШИНЕВ" : "Chișinău");
 
         var group = lines
             .Select(x => GroupRegex.Match(x))
@@ -128,9 +129,11 @@ public static class ThesisTitlePageReader
             .ToArray();
     }
 
-    private static string DetectLanguage(string[] lines)
+    private static WrittenThesisLanguage DetectLanguage(string[] lines)
     {
-        return lines.Any(x => Regex.IsMatch(x, @"[А-Яа-яЁё]")) ? "ru" : "ro";
+        return lines.Any(x => Regex.IsMatch(x, @"[А-Яа-яЁё]")) 
+            ? WrittenThesisLanguage.Ru 
+            : WrittenThesisLanguage.Ro;
     }
 
     private static string? FirstLineContaining(string[] lines, string value)

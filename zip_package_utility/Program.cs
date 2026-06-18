@@ -8,6 +8,7 @@ using FmiWebsiteInterop.Api;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.ObjectPool;
+using ScheduleLib;
 using ScheduleLib.Core.Services;
 using ScheduleLib.Theses.Parsing;
 using SimpleName;
@@ -63,6 +64,95 @@ sealed class Program
         }
     }
 
+    public async Task PackUpZips(
+        PackUpZipsArguments packArgs,
+        ClassifyDocumentsArguments classifyArgs,
+        CancellationToken cancellationToken)
+    {
+        await using var sp = CreateServiceProvider(services =>
+        {
+            services.Configure<ScannedThesisDocumentsRecognizerSettings>(opts =>
+            {
+                if (classifyArgs.TesseractDataPath != null)
+                {
+                    opts.TesseractTrainedModelsDataPath = classifyArgs.TesseractDataPath;
+                }
+            });
+        });
+        await using var scope = sp.CreateAsyncScope();
+
+        var thesisFileParser = scope.ServiceProvider.GetRequiredService<ThesisListParser>();
+        await using var thesisFile = new FileStream(
+            packArgs.ThesisExcelPath, 
+            FileMode.Open,
+            FileAccess.Read,
+            FileShare.ReadWrite);
+        var thesesList = thesisFileParser.Parse(thesisFile, ThesisType.Licenta);
+
+        // Read and parse out the theses files.
+        var db = scope.ServiceProvider.GetRequiredService<IDocumentDb>();
+
+        // Move to ImportThesisPdfDirectories
+        var batch = new List<DocumentId>();
+        foreach (var p in packArgs.ThesisPdfPaths)
+        {
+            var path = new BasePath(Path.GetFullPath(p));
+            var thesesPdfBase = db.EnsureBasePath(new()
+            {
+                BasePath = path,
+                Tag = BasePathTag.ThesisPdf,
+            });
+            var eoptions = new EnumerationOptions
+            {
+                RecurseSubdirectories = true,
+            };
+            foreach (var file in Directory.EnumerateFiles(path, searchPattern: "*.pdf", eoptions))
+            {
+                var pdfId = db.EnsureDocument(new()
+                {
+                    DocumentFormat = DocumentFormat1.Pdf,
+                    FilePath = FilePath.CreateRelativeToBasePath(basePath: path, file),
+                    BasePath = thesesPdfBase.Id,
+                }).Id;
+                batch.Add(pdfId);
+            }
+        }
+
+        // Parse the pdfs
+        // TODO: Change to Name from ScheduleLib
+        var thesisPdfIdByStudent = new Dictionary<string, DocumentId>(IgnoreDiacriticsAndCaseComparer.Instance);
+        foreach (var docId in batch)
+        {
+            var doc = db.Get(docId);
+            await using var fileStream = doc.OpenReadStream();
+            var result = ThesisTitlePageReader.ReadTitlePages(fileStream);
+            foreach (var page in result)
+            {
+                if (page.Author is null)
+                {
+                    Console.WriteLine($"Author not determined for document {doc.FilePath}");
+                    continue;
+                }
+                // TODO: Disambiguating multiple authors, currently this doesn't happen, a thing to think about for later.
+                thesisPdfIdByStudent.Add(page.Author, docId);
+            }
+        }
+
+        var scannedPngIds = ImportScannedPngDirectory(Path.GetFullPath(classifyArgs.ScannedImagesPath), db);
+
+        // 1. Extract data from pngs
+        // 2. Match the pngs to the thesis documents by student name 
+        //    (should be close enough, doesn't have to be 100% exact match, the metric should be derived from examples)
+        // 3. Match the teacher and the actual student name by looking for it in the `thesesList`
+        // 4. Remove the title pages from the matched original pdf, replace them with the scanned variants. 
+        //    Russian documents have 2 title pages, replace them by the 2 scanend title pages, in the order romanian, then russian.
+        //    Also replace the last page (the declaration page).
+        //    A thesis might have an empty last page, make sure that is skipped and the last page is
+        //    definitely declaration page. If it's not, just append the scanned declaration page.
+        // 5. Output to packArgs.OutputDir/teacher_name/student_name.zip
+        //    zip containing the scanned documents (aviz, formular, patched thesis pdf)
+    }
+
     public async Task ClassifyDocuments(
         ClassifyDocumentsArguments args,
         CancellationToken cancellationToken)
@@ -79,20 +169,9 @@ sealed class Program
         });
         await using var scope = sp.CreateAsyncScope();
 
-        var basePath = new BasePath(Path.GetFullPath(args.ScannedImagesPath));
-        var images = Directory.EnumerateFiles(basePath, searchPattern: "*.png");
+        // Move to ImportScannedPngDirectory
         var db = scope.ServiceProvider.GetRequiredService<IDocumentDb>();
-        var basePathId = db.EnsureBasePath(new()
-        {
-            BasePath = basePath,
-            Tag = BasePathTag.ScannedPng,
-        }).Id;
-        var ids = images.Select(x => db.EnsureDocument(new()
-        {
-            BasePath = basePathId,
-            DocumentFormat = DocumentFormat1.Png,
-            FilePath = FilePath.CreateRelativeToBasePath(basePath: basePath, x),
-        }).Id);
+        var ids = ImportScannedPngDirectory(Path.GetFullPath(args.ScannedImagesPath), db);
 
         var classifier = scope.ServiceProvider.GetRequiredService<ScannedThesisDocumentClassifier>();
 
@@ -113,6 +192,26 @@ sealed class Program
         Console.WriteLine(serialized);
     }
 
+    private static IEnumerable<DocumentId> ImportScannedPngDirectory(
+        string path,
+        IDocumentDb db)
+    {
+        var basePath = new BasePath(path);
+        var images = Directory.EnumerateFiles(basePath, searchPattern: "*.png");
+        var basePathId = db.EnsureBasePath(new()
+        {
+            BasePath = basePath,
+            Tag = BasePathTag.ScannedPng,
+        }).Id;
+        var ids = images.Select(x => db.EnsureDocument(new()
+        {
+            BasePath = basePathId,
+            DocumentFormat = DocumentFormat1.Png,
+            FilePath = FilePath.CreateRelativeToBasePath(basePath: basePath, x),
+        }).Id);
+        return ids;
+    }
+
     public async Task SplitPdfPagesIntoImages(
         SplitPdfPagesArguments args,
         CancellationToken cancellationToken)
@@ -126,6 +225,8 @@ sealed class Program
         };
 
         var db = scope.ServiceProvider.GetRequiredService<UniquePathDocumentDb>();
+
+        // Move to Import ScansDirectories
         var batch = new List<DocumentId>();
         foreach (var scanPath in args.ScansPaths)
         {
@@ -247,22 +348,14 @@ sealed class ClassifyDocumentsArguments : IArgumentModel
     public string? TesseractDataPath { get; set; }
 }
 
-readonly record struct ScannedImageOrder(
-    int DocumentIndex,
-    int PageIndex,
-    string FilePath) : IComparable<ScannedImageOrder>
+sealed class PackUpZipsArguments : IArgumentModel
 {
-    public int CompareTo(ScannedImageOrder other)
-    {
-        var documentComparison = DocumentIndex.CompareTo(other.DocumentIndex);
-        if (documentComparison != 0)
-        {
-            return documentComparison;
-        }
+    [Option("ThesisPdfPaths")]
+    public required List<string> ThesisPdfPaths { get; set; }
 
-        var pageComparison = PageIndex.CompareTo(other.PageIndex);
-        return pageComparison != 0
-            ? pageComparison
-            : string.Compare(FilePath, other.FilePath, StringComparison.Ordinal);
-    }
+    [Option("OutputDir")]
+    public required string OutputDir { get; set; }
+
+    [Option("ThesisExcelPath")]
+    public required string ThesisExcelPath { get; set; }
 }
