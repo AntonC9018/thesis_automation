@@ -1289,7 +1289,9 @@ public sealed class LimitedPool<T>
     }
 }
 
-public readonly record struct ClassifiedThesisDocumentImage(DocumentId Id, ExtractedThesisDocumentInfo Classification);
+public readonly record struct ClassifiedThesisDocumentImage(
+    DocumentId Id,
+    ExtractedThesisDocumentInfo Classification);
 
 public sealed class ScannedThesisDocumentClassifier(
     LimitedPool<ScannedThesisDocumentsRecognizer> pool,
@@ -1303,12 +1305,12 @@ public sealed class ScannedThesisDocumentClassifier(
     {
         var results = new ConcurrentBag<ClassifiedThesisDocumentImage>();
         await Parallel.ForEachAsync(images, cancellationToken, async (imageId, cancellationToken) => 
-                {
-                using var recognizer = await pool.Rent(cancellationToken);
-                var image = db.Get(imageId);
-                var output = await recognizer.Value.Recognize(image.FullPath, cancellationToken);
-                results.Add(new(imageId, output));
-                });
+        {
+            using var recognizer = await pool.Rent(cancellationToken);
+            var image = db.Get(imageId);
+            var output = await recognizer.Value.Recognize(image.FullPath, cancellationToken);
+            results.Add(new(imageId, output));
+        });
 
         var withInferredStudent = results
             .GroupBy(x => relatedDocuments.GroupKey(x.Id))

@@ -1,6 +1,7 @@
 using System.Text.RegularExpressions;
 using ThesisReview;
 using UglyToad.PdfPig;
+using UglyToad.PdfPig.Content;
 
 public sealed record ThesisTitlePageData(
     int PageNumber,
@@ -43,7 +44,7 @@ public static class ThesisTitlePageReader
         for (var i = 1; i <= pagesToRead; i++)
         {
             var page = document.GetPage(i);
-            var lines = NormalizeLines(page.Text);
+            var lines = ReadVisualLines(page);
 
             result.Add(ParseTitlePage(i, lines));
         }
@@ -66,11 +67,14 @@ public static class ThesisTitlePageReader
 
         var specialtyIndex = Array.FindIndex(lines, x => SpecialtyRegex.IsMatch(x));
         var specialty = specialtyIndex >= 0 ? lines[specialtyIndex] : null;
+        var thesisTypeIndex = FindThesisTypeIndex(lines, lang, specialtyIndex);
 
         var author = FindAuthor(lines, specialtyIndex);
-        var title = FindTitle(lines, author, specialtyIndex);
-        var thesisType = specialtyIndex >= 0 && specialtyIndex + 1 < lines.Length
-            ? lines[specialtyIndex + 1]
+        var title = FindTitle(lines, author, specialtyIndex, thesisTypeIndex);
+        var thesisType = thesisTypeIndex >= 0
+            ? lines[thesisTypeIndex]
+            : specialtyIndex >= 0 && specialtyIndex + 1 < lines.Length
+                ? lines[specialtyIndex + 1]
             : null;
 
         var departmentHead = FindPersonAfterLabel(lines,
@@ -117,6 +121,52 @@ public static class ThesisTitlePageReader
         );
     }
 
+    private static string[] ReadVisualLines(Page page)
+    {
+        var words = page.GetWords()
+            .Where(x => !string.IsNullOrWhiteSpace(x.Text))
+            .ToArray();
+        if (words.Length == 0)
+        {
+            return NormalizeLines(page.Text);
+        }
+
+        var lines = new List<VisualLine>();
+        foreach (var word in words.OrderByDescending(x => VerticalCenter(x)).ThenBy(x => x.BoundingBox.Left))
+        {
+            var center = VerticalCenter(word);
+            var tolerance = Math.Max(2.5, word.BoundingBox.Height * 0.35);
+            var line = lines.FirstOrDefault(x => Math.Abs(x.VerticalCenter - center) <= tolerance);
+            if (line is null)
+            {
+                line = new(center);
+                lines.Add(line);
+            }
+
+            line.Words.Add(word);
+        }
+
+        return lines
+            .OrderByDescending(x => x.VerticalCenter)
+            .Select(x => string.Join(' ', x.Words
+                .OrderBy(w => w.BoundingBox.Left)
+                .Select(w => w.Text)))
+            .Select(NormalizeLine)
+            .Where(x => x.Length != 0)
+            .ToArray();
+    }
+
+    private static double VerticalCenter(UglyToad.PdfPig.Content.Word word)
+    {
+        return (word.BoundingBox.Top + word.BoundingBox.Bottom) / 2;
+    }
+
+    private sealed class VisualLine(double verticalCenter)
+    {
+        public double VerticalCenter { get; } = verticalCenter;
+        public List<UglyToad.PdfPig.Content.Word> Words { get; } = [];
+    }
+
     private static string[] NormalizeLines(string text)
     {
         return text
@@ -124,9 +174,14 @@ public static class ThesisTitlePageReader
             .Replace("\r\n", "\n")
             .Replace('\r', '\n')
             .Split('\n')
-            .Select(x => Regex.Replace(x, @"\s+", " ").Trim())
+            .Select(NormalizeLine)
             .Where(x => x.Length != 0)
             .ToArray();
+    }
+
+    private static string NormalizeLine(string value)
+    {
+        return Regex.Replace(value.Replace('\u00A0', ' '), @"\s+", " ").Trim();
     }
 
     private static WrittenThesisLanguage DetectLanguage(string[] lines)
@@ -144,21 +199,47 @@ public static class ThesisTitlePageReader
 
     private static string? FindAuthor(string[] lines, int specialtyIndex)
     {
+        var departmentIndex = Array.FindIndex(lines, line =>
+            line.Contains("DEPARTAMENT", StringComparison.OrdinalIgnoreCase)
+            || line.Contains("ДЕПАРТАМЕНТ", StringComparison.OrdinalIgnoreCase));
+        if (departmentIndex >= 0)
+        {
+            var endIndex = specialtyIndex > departmentIndex
+                ? specialtyIndex
+                : Math.Min(lines.Length, departmentIndex + 8);
+            foreach (var line in lines.Skip(departmentIndex + 1).Take(endIndex - departmentIndex - 1))
+            {
+                var candidate = CleanPersonName(line);
+                if (candidate is not null)
+                {
+                    return candidate;
+                }
+            }
+        }
+
+        var authorLine = FindPersonAfterLabel(
+            lines,
+            label: DetectLanguage(lines) == WrittenThesisLanguage.Ru ? "Автор" : "Autor",
+            nextLabel: DetectLanguage(lines) == WrittenThesisLanguage.Ru ? "КИШИНЕВ" : "Chișinău");
+        if (authorLine is not null)
+        {
+            var candidate = CleanPersonName(authorLine);
+            if (candidate is not null)
+            {
+                return candidate;
+            }
+        }
+
         if (specialtyIndex <= 0)
+        {
             return null;
+        }
 
         // Author is usually the last short line before the thesis title block.
         for (var i = specialtyIndex - 1; i >= 0; i--)
         {
-            var line = TrimQuotes(lines[i]);
-
-            if (line.Length < 80 &&
-                !line.Contains("UNIVERSITATEA", StringComparison.OrdinalIgnoreCase) &&
-                !line.Contains("FACULTATEA", StringComparison.OrdinalIgnoreCase) &&
-                !line.Contains("DEPARTAMENT", StringComparison.OrdinalIgnoreCase) &&
-                !line.Contains("УНИВЕРСИТЕТ", StringComparison.OrdinalIgnoreCase) &&
-                !line.Contains("ФАКУЛЬТЕТ", StringComparison.OrdinalIgnoreCase) &&
-                !line.Contains("ДЕПАРТАМЕНТ", StringComparison.OrdinalIgnoreCase))
+            var line = CleanPersonName(lines[i]);
+            if (line is not null)
             {
                 return line;
             }
@@ -167,20 +248,34 @@ public static class ThesisTitlePageReader
         return null;
     }
 
-    private static string? FindTitle(string[] lines, string? author, int specialtyIndex)
+    private static string? FindTitle(
+        string[] lines,
+        string? author,
+        int specialtyIndex,
+        int thesisTypeIndex)
     {
-        if (specialtyIndex <= 0 || author is null)
+        if (author is null)
             return null;
 
         var authorIndex = Array.FindIndex(lines, x =>
-            TrimQuotes(x).Equals(author, StringComparison.OrdinalIgnoreCase));
+            CleanPersonName(x)?.Equals(author, StringComparison.OrdinalIgnoreCase) == true);
 
         if (authorIndex < 0)
             return null;
 
+        var titleEndIndex = specialtyIndex > authorIndex
+            ? specialtyIndex
+            : thesisTypeIndex > authorIndex
+                ? thesisTypeIndex
+                : Array.FindIndex(lines, authorIndex + 1, IsPersonLabelLine);
+        if (titleEndIndex <= authorIndex)
+        {
+            return null;
+        }
+
         var titleLines = lines
             .Skip(authorIndex + 1)
-            .Take(specialtyIndex - authorIndex - 1)
+            .Take(titleEndIndex - authorIndex - 1)
             .Select(TrimQuotes)
             .Where(x => x.Length != 0)
             .ToArray();
@@ -188,6 +283,42 @@ public static class ThesisTitlePageReader
         return titleLines.Length == 0
             ? null
             : string.Join(" ", titleLines);
+    }
+
+    private static int FindThesisTypeIndex(string[] lines, WrittenThesisLanguage language, int specialtyIndex)
+    {
+        var start = specialtyIndex >= 0 ? specialtyIndex + 1 : 0;
+        for (var i = start; i < lines.Length; i++)
+        {
+            var line = lines[i];
+            if (language == WrittenThesisLanguage.Ro
+                && (line.Contains("teză", StringComparison.OrdinalIgnoreCase)
+                    || line.Contains("teza", StringComparison.OrdinalIgnoreCase)
+                    || line.Contains("lucrarea", StringComparison.OrdinalIgnoreCase)))
+            {
+                return i;
+            }
+
+            if (language == WrittenThesisLanguage.Ru
+                && (line.Contains("Бакалавр", StringComparison.OrdinalIgnoreCase)
+                    || line.Contains("Диплом", StringComparison.OrdinalIgnoreCase)))
+            {
+                return i;
+            }
+        }
+
+        return -1;
+    }
+
+    private static bool IsPersonLabelLine(string line)
+    {
+        return line.Contains("Director", StringComparison.OrdinalIgnoreCase)
+               || line.Contains("Conducător", StringComparison.OrdinalIgnoreCase)
+               || line.Contains("Coordonator", StringComparison.OrdinalIgnoreCase)
+               || line.Contains("Autor", StringComparison.OrdinalIgnoreCase)
+               || line.Contains("Директор", StringComparison.OrdinalIgnoreCase)
+               || line.Contains("Научный", StringComparison.OrdinalIgnoreCase)
+               || line.Contains("Автор", StringComparison.OrdinalIgnoreCase);
     }
 
     private static string? FindPersonAfterLabel(string[] lines, string label, string nextLabel)
@@ -236,5 +367,79 @@ public static class ThesisTitlePageReader
         return value
             .Trim()
             .Trim('„', '“', '”', '"', '«', '»');
+    }
+
+    private static string? CleanPersonName(string value)
+    {
+        var withoutSignature = Regex.Replace(value, @"_+", " ");
+        var beforeGroup = Regex.Replace(
+            withoutSignature,
+            @"\b(?:gr\.?|grupa|группы|гр\.)\s*[-A-ZА-Я0-9]*\b.*$",
+            "",
+            RegexOptions.IgnoreCase);
+        var beforeComma = beforeGroup.Split(',', StringSplitOptions.TrimEntries)[0];
+        var lettersOnly = Regex.Replace(beforeComma, @"[^\p{L}\s'\-]+", " ");
+        var words = Regex.Replace(lettersOnly, @"\s+", " ")
+            .Trim()
+            .Split(' ', StringSplitOptions.RemoveEmptyEntries)
+            .Where(x => x.Length > 1)
+            .Where(x => !IsPersonNameNoiseWord(x))
+            .ToArray();
+
+        if (words.Length is < 2 or > 4)
+        {
+            return null;
+        }
+
+        var candidate = string.Join(' ', words);
+        return LooksLikePersonName(candidate) ? candidate : null;
+    }
+
+    private static bool LooksLikePersonName(string value)
+    {
+        if (value.Length is < 4 or > 80)
+        {
+            return false;
+        }
+
+        return !ContainsAny(
+            value,
+            "UNIVERSITATEA",
+            "FACULTATEA",
+            "DEPARTAMENT",
+            "MOLDOVA",
+            "ELABORAREA",
+            "DEZVOLTAREA",
+            "ANALIZA",
+            "SISTEM",
+            "ALGORITM",
+            "COMPLEX",
+            "LICEN",
+            "TEZ",
+            "LUCR",
+            "ДЕПАРТАМЕНТ",
+            "ФАКУЛЬТЕТ",
+            "УНИВЕРСИТЕТ",
+            "РАЗРАБОТКА",
+            "АНАЛИЗ",
+            "РАБОТ");
+    }
+
+    private static bool ContainsAny(string text, params string[] values)
+    {
+        return values.Any(value => text.Contains(value, StringComparison.OrdinalIgnoreCase));
+    }
+
+    private static bool IsPersonNameNoiseWord(string word)
+    {
+        return word.Equals("Autor", StringComparison.OrdinalIgnoreCase)
+               || word.Equals("Автор", StringComparison.OrdinalIgnoreCase)
+               || word.Equals("semnătură", StringComparison.OrdinalIgnoreCase)
+               || word.Equals("semnatura", StringComparison.OrdinalIgnoreCase)
+               || word.Equals("подпись", StringComparison.OrdinalIgnoreCase)
+               || word.Equals("student", StringComparison.OrdinalIgnoreCase)
+               || word.Equals("din", StringComparison.OrdinalIgnoreCase)
+               || word.Equals("группы", StringComparison.OrdinalIgnoreCase)
+               || word.Equals("гр", StringComparison.OrdinalIgnoreCase);
     }
 }

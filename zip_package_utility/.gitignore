@@ -1,5 +1,7 @@
 /output
 /x64
 /runtimes
+data/thesis-pdfs
+data/scanned
 data/theses.xlsx
 /zip-output
