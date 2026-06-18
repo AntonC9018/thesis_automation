@@ -20,7 +20,10 @@ sealed class Program
         ClassifyDocumentsArguments args,
         CancellationToken cancellationToken)
     {
-        var images = Directory.EnumerateFiles(args.ScannedImagesPath, searchPattern: "*.png");
+        var images = Directory
+            .EnumerateFiles(args.ScannedImagesPath, searchPattern: "*.png")
+            .OrderBy(ParseScannedImageOrder)
+            .ToArray();
 
         var services = new ServiceCollection();
         services.AddOptions<ScannedThesisDocumentsRecognizerSettings>().Configure(opts =>
@@ -55,8 +58,66 @@ sealed class Program
             WriteIndented = true,
             Encoder = JavaScriptEncoder.Create(UnicodeRanges.All),
         };
-        var serialized = JsonSerializer.Serialize(resultDict, options: options);
+        var results = FillMissingDeclarationNames(resultDict);
+        var serialized = JsonSerializer.Serialize(results, options: options);
         Console.WriteLine(serialized);
+    }
+
+    private static Dictionary<string, ExtractedThesisDocumentInfo> FillMissingDeclarationNames(
+        ConcurrentDictionary<string, ExtractedThesisDocumentInfo> results)
+    {
+        var orderedResults = results
+            .OrderBy(pair => ParseScannedImageOrder(pair.Key))
+            .ToArray();
+
+        ExtractedThesisDocumentInfo? latestTitlePage = null;
+        var ret = new Dictionary<string, ExtractedThesisDocumentInfo>();
+
+        foreach (var (filePath, info) in orderedResults)
+        {
+            var result = info;
+            if (info.Type == ThesisDocumentType.TitlePage &&
+                !string.IsNullOrWhiteSpace(info.StudentName))
+            {
+                latestTitlePage = info;
+            }
+            else if (info.Type == ThesisDocumentType.Declaration &&
+                     latestTitlePage is not null)
+            {
+                result = new()
+                {
+                    Type = info.Type,
+                    DocumentLanguage = info.DocumentLanguage,
+                    StudentName = latestTitlePage.StudentName,
+                    ThesisTitle = info.ThesisTitle ?? latestTitlePage.ThesisTitle,
+                    Orientation = info.Orientation,
+                };
+            }
+
+            ret.Add(filePath, result);
+        }
+
+        return ret;
+    }
+
+    private static ScannedImageOrder ParseScannedImageOrder(string filePath)
+    {
+        var fileName = Path.GetFileNameWithoutExtension(filePath);
+        var parts = fileName.Split("-page-", StringSplitOptions.TrimEntries);
+        if (parts.Length == 2 &&
+            int.TryParse(parts[0], out var documentIndex) &&
+            int.TryParse(parts[1], out var pageIndex))
+        {
+            return new(
+                DocumentIndex: documentIndex,
+                PageIndex: pageIndex,
+                FilePath: filePath);
+        }
+
+        return new(
+            DocumentIndex: int.MaxValue,
+            PageIndex: int.MaxValue,
+            FilePath: filePath);
     }
 
     public async Task SplitPdfPagesIntoImages(
@@ -178,4 +239,24 @@ sealed class ClassifyDocumentsArguments : IArgumentModel
 
     [Option("TessData")]
     public required string TesseractDataPath { get; set; }
+}
+
+readonly record struct ScannedImageOrder(
+    int DocumentIndex,
+    int PageIndex,
+    string FilePath) : IComparable<ScannedImageOrder>
+{
+    public int CompareTo(ScannedImageOrder other)
+    {
+        var documentComparison = DocumentIndex.CompareTo(other.DocumentIndex);
+        if (documentComparison != 0)
+        {
+            return documentComparison;
+        }
+
+        var pageComparison = PageIndex.CompareTo(other.PageIndex);
+        return pageComparison != 0
+            ? pageComparison
+            : string.Compare(FilePath, other.FilePath, StringComparison.Ordinal);
+    }
 }
