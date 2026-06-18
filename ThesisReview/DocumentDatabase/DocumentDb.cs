@@ -46,14 +46,43 @@ public readonly record struct BasePath
     public static implicit operator string(BasePath self) => self.Value ?? "";
 }
 
-// TODO: Add later, because I want to be able to tag it maybe.
-public struct BasePathAccessor
+public readonly struct BasePathAccessor(BasePathId _id, BasePathData _data)
 {
+    public BasePathId Id => _id;
+    public BasePathData Data => _data;
+    public readonly BasePath BasePath => _data.BasePath;
+    public readonly BasePathTag Tag => _data.Tag;
+}
+
+public enum BasePathTag
+{
+    None,
+    ScannedPdf,
+    ScannedPng,
+    ThesisPdf,
+    Aviz,
+    Formular,
+    Mixed,
+    AntiplagiatReports,
+    Service,
+    Temp,
+}
+
+public struct BasePathData
+{
+    public required BasePath BasePath { get; init; }
+    public BasePathTag Tag { get; init; }
+
+    public static BasePathData Null => new()
+    {
+        BasePath = BasePath.Null,
+        Tag = BasePathTag.None,
+    };
 }
 
 public sealed class DocumentDb : IDocumentDb, IAsyncDisposable
 {
-    private readonly List<BasePath> _basePaths = new();
+    private readonly List<BasePathData> _basePaths = new();
     private readonly List<DocumentData> _documents = new();
 
     public DocumentDb Source => this;
@@ -63,20 +92,20 @@ public sealed class DocumentDb : IDocumentDb, IAsyncDisposable
         return ref CollectionsMarshal.AsSpan(_documents)[id.Value];
     }
 
-    public BasePath GetBasePath(BasePathId id)
+    public BasePathAccessor GetBasePath(BasePathId id)
     {
         if (id.HasValue)
         {
-            return BasePath.Null;
+            return new();
         }
-        return _basePaths[id.Value];
+        return new(id, _basePaths[id.Value]);
     }
 
-    public BasePathId EnsureBasePath(BasePath basePath)
+    public BasePathAccessor EnsureBasePath(BasePathData basePath)
     {
-        var ret = _basePaths.Count;
+        var id = _basePaths.Count;
         _basePaths.Add(basePath);
-        return new(ret);
+        return GetBasePath(new(id));
     }
 
     public DocumentAccessor Get(DocumentId id)
@@ -231,7 +260,7 @@ public readonly record struct DocumentAccessor
         {
             ref readonly var d = ref Data.Data;
             var basePath = Database.GetBasePath(d.BasePath);
-            var basePathStr = basePath.Value ?? Directory.GetCurrentDirectory();
+            var basePathStr = basePath.BasePath.Value ?? Directory.GetCurrentDirectory();
             var ret = Path.Combine(basePathStr, d.FilePath);
             return new(ret);
         }
@@ -251,7 +280,7 @@ public readonly record struct DocumentAccessor
             return Data.Data.BasePath;
         }
     }
-    public BasePath BasePath
+    public BasePathAccessor BasePath
     {
         get
         {

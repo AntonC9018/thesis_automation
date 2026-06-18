@@ -5,7 +5,7 @@ namespace DocumentDatabase;
 public interface IDocumentDb
 {
     public DocumentAccessor EnsureDocument(RequiredDocumentData data);
-    public BasePathId EnsureBasePath(BasePath basePath);
+    public BasePathAccessor EnsureBasePath(BasePathData basePath);
     public DocumentDb Source { get; }
 }
 
@@ -17,7 +17,7 @@ public static class DocumentDbExtensions
         {
             return db.Source.Get(id);
         }
-        public BasePath Get(BasePathId id)
+        public BasePathAccessor Get(BasePathId id)
         {
             return db.Source.GetBasePath(id);
         }
@@ -67,14 +67,25 @@ public sealed class UniquePathDocumentDb(DocumentDb _impl) : IDocumentDb
         return GetOrAddDocument(data);
     }
 
-    public BasePathId EnsureBasePath(BasePath basePath)
+    public BasePathAccessor EnsureBasePath(BasePathData basePath)
     {
-        ref var id = ref CollectionsMarshal.GetValueRefOrAddDefault(_basePaths, basePath, out var exists);
-        if (!exists)
+        ref var id = ref CollectionsMarshal.GetValueRefOrAddDefault(_basePaths, basePath.BasePath, out var exists);
+        var db = Source;
+        if (exists)
         {
-            id = Source.EnsureBasePath(basePath);
+            var d = db.Get(id);
+            if (d.Tag != basePath.Tag)
+            {
+                throw new ArgumentException("Tag didn't match the existing tag", nameof(basePath));
+            }
+            return d;
         }
-        return id;
+        else
+        {
+            var ret = Source.EnsureBasePath(basePath);
+            id = ret.Id;
+            return ret;
+        }
     }
 }
 

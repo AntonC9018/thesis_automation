@@ -82,7 +82,11 @@ sealed class Program
         var basePath = new BasePath(Path.GetFullPath(args.ScannedImagesPath));
         var images = Directory.EnumerateFiles(basePath, searchPattern: "*.png");
         var db = scope.ServiceProvider.GetRequiredService<IDocumentDb>();
-        var basePathId = db.EnsureBasePath(basePath);
+        var basePathId = db.EnsureBasePath(new()
+        {
+            BasePath = basePath,
+            Tag = BasePathTag.ScannedPng,
+        }).Id;
         var ids = images.Select(x => db.EnsureDocument(new()
         {
             BasePath = basePathId,
@@ -126,7 +130,10 @@ sealed class Program
         foreach (var scanPath in args.ScansPaths)
         {
             var basePath = new BasePath(Path.GetFullPath(scanPath));
-            var basePathId = db.EnsureBasePath(new(basePath));
+            var basePathId = db.EnsureBasePath(new(){
+                BasePath = basePath,
+                Tag = BasePathTag.ScannedPdf,
+            }).Id;
 
             foreach (var filePath in Directory.EnumerateFiles(basePath, "*.pdf", enumOptions))
             {
@@ -153,7 +160,11 @@ sealed class Program
             }
             Directory.CreateDirectory(outputDir);
 
-            outputDirId = db.EnsureBasePath(new(outputDir));
+            outputDirId = db.EnsureBasePath(new()
+            {
+                BasePath = new(outputDir),
+                Tag = BasePathTag.ScannedPng,
+            }).Id;
         }
 
         var relatedDocuments = scope.ServiceProvider.GetRequiredService<RelatedDocuments>();
