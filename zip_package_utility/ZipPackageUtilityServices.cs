@@ -35,27 +35,26 @@ public static class ZipPackageUtilityServices
 
 public sealed class DocumentImportService(IDocumentDb db)
 {
-    public IReadOnlyList<DocumentId> ImportPdfPaths(
+    public DocumentId[] ImportRecursive(
         IReadOnlyList<string> inputPaths,
-        BasePathTag basePathTag)
+        BasePathTag basePathTag,
+        DocumentFormat1 format)
     {
         var result = new List<DocumentId>();
-        foreach (var group in EnumeratePdfImportCandidates(inputPaths)
-                     .GroupBy(x => x.BasePath))
+        foreach (var group in EnumerateImportGroups(inputPaths, format))
         {
-            var basePath = group.Key;
             var basePathId = db.EnsureBasePath(new()
             {
-                BasePath = basePath,
+                BasePath = group.BasePath,
                 Tag = basePathTag,
             }).Id;
 
-            foreach (var file in group.OrderBy(x => x.FilePath, StringComparer.OrdinalIgnoreCase))
+            foreach (var file in group.FilePaths)
             {
                 var doc = db.EnsureDocument(new()
                 {
-                    DocumentFormat = DocumentFormat1.Pdf,
-                    FilePath = FilePath.CreateRelativeToBasePath(basePath: basePath, file.FilePath),
+                    DocumentFormat = format,
+                    FilePath = FilePath.CreateRelativeToBasePath(basePath: group.BasePath, file),
                     BasePath = basePathId,
                 });
                 result.Add(doc.Id);
@@ -67,31 +66,14 @@ public sealed class DocumentImportService(IDocumentDb db)
             .ToArray();
     }
 
-    public IReadOnlyList<DocumentId> ImportPngDirectory(string path)
+    public DocumentId[] ImportScannedPngDirectory(string path)
     {
-        var basePath = new BasePath(Path.GetFullPath(path));
-        var basePathId = db.EnsureBasePath(new()
-        {
-            BasePath = basePath,
-            Tag = BasePathTag.ScannedPng,
-        }).Id;
-        var ids = Directory
-            .EnumerateFiles(basePath, searchPattern: "*.png")
-            .OrderBy(x => x, StringComparer.OrdinalIgnoreCase)
-            .Select(x => db.EnsureDocument(new()
-            {
-                BasePath = basePathId,
-                DocumentFormat = DocumentFormat1.Png,
-                FilePath = FilePath.CreateRelativeToBasePath(basePath: basePath, x),
-            }).Id)
-            .OrderBy(x => x.Value)
-            .ToArray();
-        return ids;
+        return ImportRecursive([path], BasePathTag.ScannedPng, DocumentFormat1.Png);
     }
 
-    public IReadOnlyList<DocumentId> GetDocumentsInBasePath(
+    public DocumentId[] GetDocumentsInBasePath(
         BasePathId basePathId,
-        DocumentDatabase.DocumentFormat format)
+        DocumentFormat1 format)
     {
         return db.GetDocuments(basePathId)
             .Where(x => x.Format == format)
@@ -100,8 +82,13 @@ public sealed class DocumentImportService(IDocumentDb db)
             .ToArray();
     }
 
-    private static IEnumerable<FileImportCandidate> EnumeratePdfImportCandidates(
-        IEnumerable<string> inputPaths)
+    private readonly record struct ImportGroup(
+        BasePath BasePath,
+        IEnumerable<string> FilePaths);
+
+    private IEnumerable<ImportGroup> EnumerateImportGroups(
+        IEnumerable<string> inputPaths,
+        DocumentFormat1 importedFileFormat)
     {
         var enumOptions = new EnumerationOptions
         {
@@ -118,7 +105,7 @@ public sealed class DocumentImportService(IDocumentDb db)
                     ?? throw new InvalidOperationException($"No directory for file path '{fullPath}'.");
                 yield return new(
                     BasePath: new(Path.GetFullPath(directory)),
-                    FilePath: fullPath);
+                    FilePaths: []);
                 continue;
             }
 
@@ -129,14 +116,8 @@ public sealed class DocumentImportService(IDocumentDb db)
             }
 
             var basePath = new BasePath(fullPath);
-            foreach (var file in Directory
-                         .EnumerateFiles(fullPath, searchPattern: "*.pdf", enumOptions)
-                         .OrderBy(x => x, StringComparer.OrdinalIgnoreCase))
-            {
-                yield return new(
-                    BasePath: basePath,
-                    FilePath: file);
-            }
+            var files = Directory.EnumerateFiles(fullPath, searchPattern: $"*.{importedFileFormat}", enumOptions);
+            yield return new(basePath, files);
         }
     }
 }

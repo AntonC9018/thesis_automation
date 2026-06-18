@@ -1,28 +1,21 @@
+using System.Diagnostics;
 using System.Text.Encodings.Web;
-using System.Globalization;
-using System.IO.Compression;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Text.Unicode;
-using System.Text;
-using System.Text.RegularExpressions;
 using CommandDotNet;
 using DocumentDatabase;
 using FmiWebsiteInterop.Api;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.ObjectPool;
 using ScheduleLib;
 using ScheduleLib.Core.Services;
 using ScheduleLib.Helper;
 using ScheduleLib.Theses.Parsing;
 using SimpleName;
-using SkiaSharp;
+using ThesisReview;
 using ThesisReview.Common;
 using UglyToad.PdfPig;
-using UglyToad.PdfPig.Core;
-using UglyToad.PdfPig.Writer;
-using System.IO.Pipelines;
 
 sealed class Program
 {
@@ -90,8 +83,9 @@ sealed class Program
         var outputBasePathService = scope.ServiceProvider.GetRequiredService<OutputBasePathService>();
         var splitter = scope.ServiceProvider.GetRequiredService<ScannedPdfImageSplitter>();
 
-        var thesisPdfs = importService.ImportPdfPaths(
+        var thesisPdfs = importService.ImportRecursive(
             inputPaths: packArgs.ThesisPdfPaths,
+            format: DocumentFormat1.Pdf,
             basePathTag: BasePathTag.ThesisPdf);
         foreach (var thesisPdf in thesisPdfs)
         {
@@ -100,10 +94,11 @@ sealed class Program
         var workbookMatcher = StudentNameMatcher.CreateWorkbookMatcher(students);
         ParseAndMatchThesisPdfs(new(thesisPdfs), students, workbookMatcher, db, summary);
 
-        var scannedPdfIds = importService.ImportPdfPaths(
+        var scannedPdfIds = importService.ImportRecursive(
             inputPaths: packArgs.ScannedPdfPaths,
+            format: DocumentFormat1.Pdf,
             basePathTag: BasePathTag.ScannedPdf);
-        summary.ScannedPdfsProcessed = scannedPdfIds.Count;
+        summary.ScannedPdfsProcessed = scannedPdfIds.Length;
         foreach (var scannedPdf in scannedPdfIds)
         {
             Console.WriteLine($"Imported scanned PDF: {db.Get(scannedPdf).FullPath}");
@@ -212,7 +207,7 @@ sealed class Program
 
         var db = scope.ServiceProvider.GetRequiredService<IDocumentDb>();
         var importService = scope.ServiceProvider.GetRequiredService<DocumentImportService>();
-        var ids = importService.ImportPngDirectory(Path.GetFullPath(args.ScannedImagesPath));
+        var ids = importService.ImportScannedPngDirectory(Path.GetFullPath(args.ScannedImagesPath));
 
         var classifier = scope.ServiceProvider.GetRequiredService<ScannedThesisDocumentClassifier>();
 
@@ -234,7 +229,7 @@ sealed class Program
     }
 
     private static void ParseAndMatchThesisPdfs(
-        AscendingDocumentIds thesisPdfIds,
+        DocumentIdsParameter thesisPdfIds,
         StudentPackageCollection students,
         StudentNameMatcher workbookMatcher,
         IDocumentDb db,
@@ -378,16 +373,19 @@ sealed class Program
                     db: db);
                 continue;
             }
+            else
+            {
+                Console.WriteLine(
+                    $"Student match result: scanned PDF {sourceText}: " +
+                    $"split into {matchedStudentIds.Length} student page groups.");
+                AssignPagesInMultiStudentGroup(
+                    pageMatches: pageMatches,
+                    students: students,
+                    imageStudentLookup: imageStudentLookup,
+                    db: db,
+                    summary: summary);
+            }
 
-            Console.WriteLine(
-                $"Student match result: scanned PDF {sourceText}: " +
-                $"split into {matchedStudentIds.Length} student page groups.");
-            AssignPagesInMultiStudentGroup(
-                pageMatches: pageMatches,
-                students: students,
-                imageStudentLookup: imageStudentLookup,
-                db: db,
-                summary: summary);
         }
     }
 
@@ -410,7 +408,7 @@ sealed class Program
 
     private static void AssignPagesInSingleStudentGroup(
         IReadOnlyList<ClassifiedPageInfo> pages,
-        StudentPackageState student,
+        ScannedThesisDocumentsZipState student,
         LocalStudentId studentId,
         ImageStudentLookup imageStudentLookup,
         IDocumentDb db)
@@ -458,7 +456,7 @@ sealed class Program
 
     private static void AssignPageToStudent(
         ClassifiedPageInfo page,
-        StudentPackageState student,
+        ScannedThesisDocumentsZipState student,
         LocalStudentId studentId,
         ImageStudentLookup imageStudentLookup,
         IDocumentDb db)
@@ -536,42 +534,37 @@ sealed class Program
 
     private static bool TryMapBucket(
         ExtractedThesisDocumentInfo info,
-        out StudentPackageDocumentBucket bucket)
+        out ScannedThesisDocumentType bucket)
     {
         switch (info.Type)
         {
             case ThesisDocumentType.TitlePage:
+            {
                 bucket = info.DocumentLanguage == DocumentLanguage.Ru
-                    ? StudentPackageDocumentBucket.TitlePageRu
-                    : StudentPackageDocumentBucket.TitlePageRo;
+                    ? ScannedThesisDocumentType.TitlePageRu
+                    : ScannedThesisDocumentType.TitlePageRo;
                 return true;
+            }
             case ThesisDocumentType.Declaration:
-                bucket = StudentPackageDocumentBucket.Declaration;
+            {
+                bucket = ScannedThesisDocumentType.Declaration;
                 return true;
+            }
             case ThesisDocumentType.Aviz:
-                bucket = StudentPackageDocumentBucket.Aviz;
+            {
+                bucket = ScannedThesisDocumentType.Aviz;
                 return true;
+            }
             case ThesisDocumentType.Formular:
-                bucket = StudentPackageDocumentBucket.Formular;
+            {
+                bucket = ScannedThesisDocumentType.Formular;
                 return true;
+            }
             default:
+            {
                 bucket = default;
                 return false;
-        }
-    }
-
-    private static void TryDeleteDirectory(string directory)
-    {
-        try
-        {
-            if (Directory.Exists(directory))
-            {
-                Directory.Delete(directory, recursive: true);
             }
-        }
-        catch (Exception ex)
-        {
-            Console.WriteLine($"Temp directory cleanup skipped: {directory}: {ex.Message}");
         }
     }
 
@@ -596,9 +589,10 @@ sealed class Program
         var outputBasePathService = scope.ServiceProvider.GetRequiredService<OutputBasePathService>();
         var splitter = scope.ServiceProvider.GetRequiredService<ScannedPdfImageSplitter>();
 
-        var scannedPdfIds = importService.ImportPdfPaths(
+        var scannedPdfIds = importService.ImportRecursive(
             inputPaths: args.ScansPaths,
-            basePathTag: BasePathTag.ScannedPdf);
+            basePathTag: BasePathTag.ScannedPdf,
+            format: DocumentFormat1.Pdf);
         var outputDirId = outputBasePathService.EnsureOutputBasePath(
             path: args.OutputDir,
             tag: BasePathTag.ScannedPng,
@@ -618,10 +612,6 @@ sealed class ThesisData
     public required string RomanianThesisName;
 }
 
-readonly record struct FileImportCandidate(
-    BasePath BasePath,
-    string FilePath);
-
 public readonly record struct ClassifiedPageInfo(
     DocumentId ImageId,
     ExtractedThesisDocumentInfo Classification);
@@ -629,15 +619,6 @@ public readonly record struct ClassifiedPageInfo(
 readonly record struct PageStudentMatch(
     ClassifiedPageInfo Page,
     StudentMatchResult Match);
-
-public enum StudentPackageDocumentBucket
-{
-    TitlePageRo,
-    TitlePageRu,
-    Declaration,
-    Aviz,
-    Formular,
-}
 
 sealed class PackUpZipsSummary
 {
@@ -647,542 +628,6 @@ sealed class PackUpZipsSummary
     public int PackagesCreated;
     public int SkippedPackages;
     public int UnmatchedOrAmbiguousDocuments;
-}
-
-public sealed class StudentPackageState
-{
-    public StudentPackageState(Thesis thesis)
-    {
-        Thesis = thesis;
-        LatinAliases.Add(StudentDisplayName);
-    }
-
-    public Thesis Thesis { get; }
-    public OptionalDocumentId OriginalThesisPdfId { get; set; } = OptionalDocumentId.Null;
-    public List<ThesisTitlePageData> OriginalTitlePages { get; } = [];
-    public List<string> LatinAliases { get; } = [];
-    public List<string> CyrillicAliases { get; } = [];
-    public OneForEachEnumMemberArray<StudentPackageDocumentBucket, List<ClassifiedPageInfo>> Buckets { get; } =
-        CreateBuckets();
-
-    public string StudentDisplayName => Thesis.StudentName.ToString();
-    public string TeacherDisplayName => Thesis.TeacherName.ToString();
-
-    public bool HasRussianOriginalTitlePage =>
-        OriginalTitlePages.Any(x =>
-            x.Language == ThesisReview.WrittenThesisLanguage.Ru
-            && (!string.IsNullOrWhiteSpace(x.Author)
-                || !string.IsNullOrWhiteSpace(x.Title)))
-        || CyrillicAliases.Count > 0;
-
-    public void AddAliasesFromTitlePages(IEnumerable<ThesisTitlePageData> titlePages)
-    {
-        foreach (var page in titlePages)
-        {
-            if (string.IsNullOrWhiteSpace(page.Author))
-            {
-                continue;
-            }
-
-            var target = NameNormalizer.ContainsCyrillic(page.Author)
-                ? CyrillicAliases
-                : LatinAliases;
-            if (!target.Any(x => IgnoreDiacriticsAndCaseComparer.Instance.Equals(x, page.Author)))
-            {
-                target.Add(page.Author);
-            }
-        }
-    }
-
-    public IReadOnlyList<ClassifiedPageInfo> GetPages(StudentPackageDocumentBucket bucket)
-    {
-        return Buckets[bucket]
-            .OrderBy(x => x.ImageId.Value)
-            .ToArray();
-    }
-
-    public IEnumerable<DocumentId> GetAllPackageImageIds()
-    {
-        foreach (var bucket in Buckets)
-        {
-            foreach (var page in bucket.Value)
-            {
-                yield return page.ImageId;
-            }
-        }
-    }
-
-    private static OneForEachEnumMemberArray<StudentPackageDocumentBucket, List<ClassifiedPageInfo>> CreateBuckets()
-    {
-        var buckets = OneForEach.Enum<StudentPackageDocumentBucket>().CreateArray<List<ClassifiedPageInfo>>();
-        foreach (var b in buckets)
-        {
-            b.Value = [];
-        }
-        return buckets;
-    }
-}
-
-enum NameScript
-{
-    Latin,
-    Cyrillic,
-}
-
-enum NameMatchScope
-{
-    WorkbookLatin,
-    PackageLatin,
-    PackageCyrillic,
-}
-
-readonly record struct NormalizedName(
-    NameScript Script,
-    string Ordered,
-    string[] Tokens)
-{
-    public bool IsValid => Tokens.Length >= 2;
-}
-
-readonly record struct StudentMatchResult(
-    LocalStudentId StudentId,
-    double Score,
-    string Reason)
-{
-    public bool HasValue => StudentId.Value >= 0;
-
-    public static StudentMatchResult Match(
-        LocalStudentId studentId,
-        double score)
-    {
-        return new(
-            StudentId: studentId,
-            Score: score,
-            Reason: "");
-    }
-
-    public static StudentMatchResult NoMatch(string reason)
-    {
-        return new(
-            StudentId: new(-1),
-            Score: 0,
-            Reason: reason);
-    }
-}
-
-readonly record struct StudentNameAlias(
-    LocalStudentId StudentId,
-    string DisplayName,
-    NormalizedName Normalized,
-    bool IsWorkbookName);
-
-sealed class StudentNameMatcher
-{
-    public const double MinimumClearScore = 82;
-    public const double MinimumScoreGap = 8;
-
-    private readonly IReadOnlyList<StudentNameAlias> _aliases;
-
-    private StudentNameMatcher(IReadOnlyList<StudentNameAlias> aliases)
-    {
-        _aliases = aliases;
-    }
-
-    public static StudentNameMatcher CreateWorkbookMatcher(StudentPackageCollection students)
-    {
-        var aliases = new List<StudentNameAlias>();
-        foreach (var studentId in students.Ids)
-        {
-            var student = students[studentId];
-            AddAlias(
-                aliases: aliases,
-                studentId: studentId,
-                displayName: student.StudentDisplayName,
-                isWorkbookName: true);
-        }
-
-        return new(aliases);
-    }
-
-    public static StudentNameMatcher CreatePackageMatcher(StudentPackageCollection students)
-    {
-        var aliases = new List<StudentNameAlias>();
-        foreach (var studentId in students.Ids)
-        {
-            var student = students[studentId];
-            AddAlias(
-                aliases: aliases,
-                studentId: studentId,
-                displayName: student.StudentDisplayName,
-                isWorkbookName: true);
-            foreach (var alias in student.LatinAliases)
-            {
-                AddAlias(
-                    aliases: aliases,
-                    studentId: studentId,
-                    displayName: alias,
-                    isWorkbookName: false);
-            }
-            foreach (var alias in student.CyrillicAliases)
-            {
-                AddAlias(
-                    aliases: aliases,
-                    studentId: studentId,
-                    displayName: alias,
-                    isWorkbookName: false);
-            }
-        }
-
-        return new(aliases);
-    }
-
-    public StudentMatchResult Match(
-        string rawName,
-        NameMatchScope scope)
-    {
-        var query = NameNormalizer.Normalize(rawName);
-        if (!query.IsValid)
-        {
-            return StudentMatchResult.NoMatch($"invalid OCR name '{rawName}'");
-        }
-
-        var candidateScores = new Dictionary<LocalStudentId, (double Score, string Alias)>();
-        var candidateCount = 0;
-        foreach (var alias in _aliases)
-        {
-            if (!IsAliasInScope(alias, scope))
-            {
-                continue;
-            }
-            candidateCount++;
-
-            var score = NameNormalizer.Score(query, alias.Normalized);
-            if (score <= 0)
-            {
-                continue;
-            }
-
-            if (!candidateScores.TryGetValue(alias.StudentId, out var previous)
-                || score > previous.Score)
-            {
-                candidateScores[alias.StudentId] = (score, alias.DisplayName);
-            }
-        }
-
-        if (candidateCount == 0)
-        {
-            return StudentMatchResult.NoMatch($"no candidate names for scope {scope}");
-        }
-
-        if (candidateScores.Count == 0)
-        {
-            return StudentMatchResult.NoMatch($"no name match for '{rawName}'");
-        }
-
-        var ordered = candidateScores
-            .OrderByDescending(x => x.Value.Score)
-            .ToArray();
-        var best = ordered[0];
-        var secondScore = ordered.Length > 1 ? ordered[1].Value.Score : 0;
-        if (best.Value.Score < MinimumClearScore)
-        {
-            return StudentMatchResult.NoMatch(
-                $"low confidence for '{rawName}' score={best.Value.Score:0.##}");
-        }
-
-        if (secondScore > 0 && best.Value.Score - secondScore < MinimumScoreGap)
-        {
-            return StudentMatchResult.NoMatch(
-                $"ambiguous name '{rawName}' best={best.Value.Score:0.##}, second={secondScore:0.##}");
-        }
-
-        return StudentMatchResult.Match(
-            studentId: best.Key,
-            score: best.Value.Score);
-    }
-
-    private static bool IsAliasInScope(
-        StudentNameAlias alias,
-        NameMatchScope scope)
-    {
-        return scope switch
-        {
-            NameMatchScope.WorkbookLatin =>
-                alias.IsWorkbookName && alias.Normalized.Script == NameScript.Latin,
-            NameMatchScope.PackageLatin =>
-                alias.Normalized.Script == NameScript.Latin,
-            NameMatchScope.PackageCyrillic =>
-                alias.Normalized.Script == NameScript.Cyrillic,
-            _ => throw new ArgumentOutOfRangeException(nameof(scope), scope, null),
-        };
-    }
-
-    private static void AddAlias(
-        List<StudentNameAlias> aliases,
-        LocalStudentId studentId,
-        string displayName,
-        bool isWorkbookName)
-    {
-        var normalized = NameNormalizer.Normalize(displayName);
-        if (!normalized.IsValid)
-        {
-            return;
-        }
-
-        if (aliases.Any(x =>
-                x.StudentId == studentId
-                && x.Normalized.Ordered == normalized.Ordered))
-        {
-            return;
-        }
-
-        aliases.Add(new(
-            StudentId: studentId,
-            DisplayName: displayName,
-            Normalized: normalized,
-            IsWorkbookName: isWorkbookName));
-    }
-}
-
-static class NameNormalizer
-{
-    public static bool ContainsCyrillic(string value)
-    {
-        return value.Any(c => c is >= '\u0400' and <= '\u052F');
-    }
-
-    public static NormalizedName Normalize(string value)
-    {
-        var script = ContainsCyrillic(value)
-            ? NameScript.Cyrillic
-            : NameScript.Latin;
-        var input = script == NameScript.Latin
-            ? DiacriticsHelper.RemoveDiacritics(value)
-            : value;
-
-        var builder = new StringBuilder(input.Length);
-        var lastWasSeparator = true;
-        foreach (var c in input.Normalize(NormalizationForm.FormD))
-        {
-            if (CharUnicodeInfo.GetUnicodeCategory(c) == UnicodeCategory.NonSpacingMark)
-            {
-                continue;
-            }
-
-            if (char.IsLetter(c))
-            {
-                builder.Append(char.ToUpperInvariant(c));
-                lastWasSeparator = false;
-                continue;
-            }
-
-            if (!lastWasSeparator)
-            {
-                builder.Append(' ');
-                lastWasSeparator = true;
-            }
-        }
-
-        var ordered = Regex.Replace(builder.ToString(), @"\s+", " ").Trim();
-        var tokens = ordered.Length == 0
-            ? []
-            : ordered
-                .Split(' ', StringSplitOptions.RemoveEmptyEntries)
-                .Distinct(StringComparer.Ordinal)
-                .ToArray();
-        return new(
-            Script: script,
-            Ordered: string.Join(' ', tokens),
-            Tokens: tokens);
-    }
-
-    public static double Score(
-        NormalizedName query,
-        NormalizedName candidate)
-    {
-        if (query.Script != candidate.Script
-            || !query.IsValid
-            || !candidate.IsValid)
-        {
-            return 0;
-        }
-
-        if (query.Ordered == candidate.Ordered)
-        {
-            return 100;
-        }
-
-        if (TokenSetsEqual(query.Tokens, candidate.Tokens))
-        {
-            return 96;
-        }
-
-        if (IsTokenSubset(query.Tokens, candidate.Tokens, minimumTokenScore: 1))
-        {
-            return 90;
-        }
-
-        if (IsTokenSubset(candidate.Tokens, query.Tokens, minimumTokenScore: 1))
-        {
-            return 90;
-        }
-
-        if (IsTokenSubset(query.Tokens, candidate.Tokens, minimumTokenScore: 0.84))
-        {
-            return 86;
-        }
-
-        if (IsTokenSubset(candidate.Tokens, query.Tokens, minimumTokenScore: 0.84))
-        {
-            return 86;
-        }
-
-        var coverage = Math.Min(
-            TokenCoverage(sourceTokens: query.Tokens, targetTokens: candidate.Tokens),
-            TokenCoverage(sourceTokens: candidate.Tokens, targetTokens: query.Tokens));
-        return coverage >= 0.84 ? coverage * 94 : 0;
-    }
-
-    private static bool TokenSetsEqual(
-        string[] a,
-        string[] b)
-    {
-        return a.Length == b.Length
-               && a.ToHashSet(StringComparer.Ordinal).SetEquals(b);
-    }
-
-    private static bool IsTokenSubset(
-        string[] subset,
-        string[] fullSet,
-        double minimumTokenScore)
-    {
-        var used = new bool[fullSet.Length];
-        foreach (var token in subset)
-        {
-            var bestIndex = -1;
-            var bestScore = 0d;
-            for (var i = 0; i < fullSet.Length; i++)
-            {
-                if (used[i])
-                {
-                    continue;
-                }
-
-                var score = TokenSimilarity(token, fullSet[i]);
-                if (score > bestScore)
-                {
-                    bestScore = score;
-                    bestIndex = i;
-                }
-            }
-
-            if (bestIndex < 0 || bestScore < minimumTokenScore)
-            {
-                return false;
-            }
-
-            used[bestIndex] = true;
-        }
-
-        return true;
-    }
-
-    private static double TokenCoverage(
-        string[] sourceTokens,
-        string[] targetTokens)
-    {
-        if (sourceTokens.Length == 0)
-        {
-            return 0;
-        }
-
-        var used = new bool[targetTokens.Length];
-        var scoreSum = 0d;
-        foreach (var token in sourceTokens)
-        {
-            var bestIndex = -1;
-            var bestScore = 0d;
-            for (var i = 0; i < targetTokens.Length; i++)
-            {
-                if (used[i])
-                {
-                    continue;
-                }
-
-                var score = TokenSimilarity(token, targetTokens[i]);
-                if (score > bestScore)
-                {
-                    bestScore = score;
-                    bestIndex = i;
-                }
-            }
-
-            if (bestIndex >= 0 && bestScore >= 0.7)
-            {
-                used[bestIndex] = true;
-                scoreSum += bestScore;
-            }
-        }
-
-        return scoreSum / sourceTokens.Length;
-    }
-
-    private static double TokenSimilarity(
-        string a,
-        string b)
-    {
-        if (a == b)
-        {
-            return 1;
-        }
-
-        var minLength = Math.Min(a.Length, b.Length);
-        if (minLength < 5)
-        {
-            return 0;
-        }
-
-        var distance = LevenshteinDistance(a, b);
-        if (distance == 1)
-        {
-            return 0.92;
-        }
-
-        if (minLength >= 7 && distance == 2)
-        {
-            return 0.84;
-        }
-
-        return 0;
-    }
-
-    private static int LevenshteinDistance(
-        string a,
-        string b)
-    {
-        var previous = new int[b.Length + 1];
-        var current = new int[b.Length + 1];
-        for (var j = 0; j <= b.Length; j++)
-        {
-            previous[j] = j;
-        }
-
-        for (var i = 1; i <= a.Length; i++)
-        {
-            current[0] = i;
-            for (var j = 1; j <= b.Length; j++)
-            {
-                var cost = a[i - 1] == b[j - 1] ? 0 : 1;
-                current[j] = Math.Min(
-                    Math.Min(current[j - 1] + 1, previous[j] + 1),
-                    previous[j - 1] + cost);
-            }
-
-            (previous, current) = (current, previous);
-        }
-
-        return previous[b.Length];
-    }
 }
 
 sealed class Arguments : IArgumentModel

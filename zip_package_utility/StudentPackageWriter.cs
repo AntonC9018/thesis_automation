@@ -82,7 +82,7 @@ public sealed class StudentPackageWriter(
                                  cancellationToken))
                 {
                     await WriteImagesPdf(
-                        pages: student.GetPages(StudentPackageDocumentBucket.Aviz).Take(1),
+                        pages: student.GetPages(ScannedThesisDocumentType.Aviz).Take(1),
                         output: e,
                         cancellationToken: cancellationToken);
                 }
@@ -93,7 +93,7 @@ public sealed class StudentPackageWriter(
                                  cancellationToken))
                 {
                     await WriteImagesPdf(
-                        pages: student.GetPages(StudentPackageDocumentBucket.Formular).Take(1),
+                        pages: student.GetPages(ScannedThesisDocumentType.Formular).Take(1),
                         output: e,
                         cancellationToken: cancellationToken);
                 }
@@ -130,26 +130,32 @@ public sealed class StudentPackageWriter(
 
     private void RegisterPackageRelations(
         DocumentId packageId,
-        StudentPackageState student,
+        ScannedThesisDocumentsZipState student,
         BasePathId outputBasePathId)
     {
         var originalThesisPdfId = student.OriginalThesisPdfId.Id;
         relatedDocuments.Add(packageId, originalThesisPdfId);
-        relatedPaths.Add(db.Get(originalThesisPdfId).BasePathId, outputBasePathId);
+        relatedPaths.Add(
+            a: db.Get(originalThesisPdfId).BasePathId,
+            b: outputBasePathId);
 
         foreach (var imageId in student.GetAllPackageImageIds())
         {
             relatedDocuments.Add(packageId, imageId);
             var imageDoc = db.Get(imageId);
-            relatedPaths.Add(imageDoc.BasePathId, outputBasePathId);
+            relatedPaths.Add(
+                a: imageDoc.BasePathId,
+                b: outputBasePathId);
             if (relatedDocuments.FindScannedSourcePdf(imageId).TryGetValue(out var scannedPdfId))
             {
-                relatedPaths.Add(db.Get(scannedPdfId).BasePathId, outputBasePathId);
+                relatedPaths.Add(
+                    a: db.Get(scannedPdfId).BasePathId,
+                    b: outputBasePathId);
             }
         }
     }
 
-    private static string? GetPackageSkipReason(StudentPackageState student)
+    private static string? GetPackageSkipReason(ScannedThesisDocumentsZipState student)
     {
         if (!student.OriginalThesisPdfId.HasValue)
         {
@@ -157,19 +163,19 @@ public sealed class StudentPackageWriter(
         }
 
         var missing = new List<string>();
-        if (student.Buckets[StudentPackageDocumentBucket.TitlePageRo].Count == 0)
+        if (student.Buckets[ScannedThesisDocumentType.TitlePageRo].Count == 0)
         {
             missing.Add("Romanian title page");
         }
-        if (student.Buckets[StudentPackageDocumentBucket.Declaration].Count == 0)
+        if (student.Buckets[ScannedThesisDocumentType.Declaration].Count == 0)
         {
             missing.Add("declaration");
         }
-        if (student.Buckets[StudentPackageDocumentBucket.Aviz].Count == 0)
+        if (student.Buckets[ScannedThesisDocumentType.Aviz].Count == 0)
         {
             missing.Add("aviz");
         }
-        if (student.Buckets[StudentPackageDocumentBucket.Formular].Count == 0)
+        if (student.Buckets[ScannedThesisDocumentType.Formular].Count == 0)
         {
             missing.Add("formular");
         }
@@ -180,7 +186,7 @@ public sealed class StudentPackageWriter(
     }
 
     private async Task WriteThesisPdf(
-        StudentPackageState student,
+        ScannedThesisDocumentsZipState student,
         Stream output,
         CancellationToken cancellationToken)
     {
@@ -190,9 +196,9 @@ public sealed class StudentPackageWriter(
 
         AddPngPage(
             builder: builder,
-            imageId: student.GetPages(StudentPackageDocumentBucket.TitlePageRo)[0].ImageId);
+            imageId: student.GetPages(ScannedThesisDocumentType.TitlePageRo)[0].ImageId);
 
-        var russianTitlePages = student.GetPages(StudentPackageDocumentBucket.TitlePageRu);
+        var russianTitlePages = student.GetPages(ScannedThesisDocumentType.TitlePageRu);
         if (russianTitlePages.Count > 0)
         {
             AddPngPage(
@@ -218,7 +224,7 @@ public sealed class StudentPackageWriter(
                 pageNumber: pageNumber);
         }
 
-        var declarationPages = student.GetPages(StudentPackageDocumentBucket.Declaration);
+        var declarationPages = student.GetPages(ScannedThesisDocumentType.Declaration);
         AddPngPage(
             builder: builder,
             imageId: declarationPages[0].ImageId);

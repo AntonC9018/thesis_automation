@@ -1,8 +1,5 @@
-using Tesseract;
 using UglyToad.PdfPig;
-using UglyToad.PdfPig.Graphics.Colors;
 using UglyToad.PdfPig.Rendering.Skia;
-using UniversityModels;
 
 public delegate string RegisterOutput(
     int pageNumber);

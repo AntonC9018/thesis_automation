@@ -1,4 +1,3 @@
-using System.Runtime.InteropServices;
 using DocumentDatabase;
 
 public sealed class RelatedPaths
@@ -7,25 +6,29 @@ public sealed class RelatedPaths
 
     public BasePathId? GetRelation(BasePathId self)
     {
-        if (_relations.TryGetValue(self, out var ret))
+        if (_relations.TryGetValue(self, out var group))
         {
-            return ret.FirstOrDefault(x => x != self);
+            foreach (var relatedPath in group)
+            {
+                if (relatedPath != self)
+                {
+                    return relatedPath;
+                }
+            }
         }
+
         return null;
     }
 
     public HashSet<BasePathId> GetGroup(BasePathId basePathId)
     {
-        ref var group = ref CollectionsMarshal.GetValueRefOrAddDefault(
-            _relations,
-            basePathId,
-            out var exists);
-        if (!exists)
+        if (!_relations.TryGetValue(basePathId, out var group))
         {
             group = [basePathId];
+            _relations.Add(basePathId, group);
         }
 
-        return group!;
+        return group;
     }
 
     public void Add(BasePathId a, BasePathId b)
@@ -33,19 +36,7 @@ public sealed class RelatedPaths
         _relations.EnsureCapacity(_relations.Count + 2);
         var groupA = GetGroup(a);
         var groupB = GetGroup(b);
-        if (groupA == groupB)
-        {
-            return;
-        }
-
-        foreach (var basePathId in groupB)
-        {
-            groupA.Add(basePathId);
-        }
-
-        foreach (var basePathId in groupA)
-        {
-            _relations[basePathId] = groupA;
-        }
+        groupA.Add(b);
+        groupB.Add(a);
     }
 }

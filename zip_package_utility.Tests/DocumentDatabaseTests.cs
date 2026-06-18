@@ -103,20 +103,21 @@ public sealed class DocumentDatabaseTests
     }
 
     [Fact]
-    public void RelatedPathsSupportsGroupedBasePaths()
+    public void RelatedPathsStoresDirectBasePathRelationsOnly()
     {
         var a = new BasePathId(0);
         var b = new BasePathId(1);
         var c = new BasePathId(2);
         var relatedPaths = new RelatedPaths();
 
-        relatedPaths.Add(a, b);
-        relatedPaths.Add(b, c);
+        relatedPaths.Add(a: a, b: b);
+        relatedPaths.Add(a: a, b: c);
 
-        var group = relatedPaths.GetGroup(a);
-        Assert.Contains(a, group);
-        Assert.Contains(b, group);
-        Assert.Contains(c, group);
-        Assert.Same(group, relatedPaths.GetGroup(c));
+        Assert.Equal([a, b, c], relatedPaths.GetGroup(a).OrderBy(x => x.Value));
+        Assert.Equal([a, b], relatedPaths.GetGroup(b).OrderBy(x => x.Value));
+        Assert.Equal([a, c], relatedPaths.GetGroup(c).OrderBy(x => x.Value));
+        Assert.NotSame(relatedPaths.GetGroup(b), relatedPaths.GetGroup(c));
+        Assert.Equal(a, relatedPaths.GetRelation(b));
+        Assert.Equal(a, relatedPaths.GetRelation(c));
     }
 }

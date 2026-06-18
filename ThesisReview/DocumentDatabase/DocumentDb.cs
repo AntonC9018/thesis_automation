@@ -171,7 +171,8 @@ public readonly record struct FilePath(
 
 public readonly record struct DocumentFormat(string Extension)
 {
-    public string FormatFileName(ReadOnlySpan<char> fileNameWithoutExtension) => new($"{fileNameWithoutExtension}.{Extension}");
+    public string FormatFileName(ReadOnlySpan<char> fileNameWithoutExtension) 
+        => new($"{fileNameWithoutExtension}.{Extension}");
 
     public override string ToString() => Extension;
     public string ToString(string? format, IFormatProvider? formatProvider) => Extension;
