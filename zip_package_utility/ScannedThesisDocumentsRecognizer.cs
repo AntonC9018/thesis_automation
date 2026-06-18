@@ -2,6 +2,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.ObjectPool;
 using Microsoft.Extensions.Options;
 using ScheduleLib.Helper;
+using System.Diagnostics;
 using System.Text.RegularExpressions;
 using Tesseract;
 
@@ -40,7 +41,7 @@ public sealed class ScannedThesisDocumentsRecognizer : IDisposable
         _osdEngine.Dispose();
     }
 
-    public Task<ExtractedThesisDocumentInfo?> Recognize(string filePath, CancellationToken cancellationToken)
+    public Task<ExtractedThesisDocumentInfo> Recognize(string filePath, CancellationToken cancellationToken)
     {
         _ = cancellationToken;
 
@@ -65,12 +66,7 @@ public sealed class ScannedThesisDocumentsRecognizer : IDisposable
             }
         }
 
-        if (bestCandidate.DocumentType is ThesisDocumentType.None)
-        {
-            return Task.FromResult<ExtractedThesisDocumentInfo?>(null);
-        }
-
-        return Task.FromResult<ExtractedThesisDocumentInfo?>(new()
+        return Task.FromResult<ExtractedThesisDocumentInfo>(new()
         {
             DocumentLanguage = bestCandidate.Language,
             Type = bestCandidate.DocumentType,
@@ -101,19 +97,7 @@ public sealed class ScannedThesisDocumentsRecognizer : IDisposable
 
     private static Pix RotateToReadableOrientation(Pix pix, OrientationDegrees orientation)
     {
-        return NormalizeDegrees(orientation.Degrees) switch
-        {
-            90 => pix.Rotate90(-1),
-            180 => Rotate180(pix),
-            270 => pix.Rotate90(1),
-            _ => pix.Clone(),
-        };
-    }
-
-    private static Pix Rotate180(Pix pix)
-    {
-        using var intermediate = pix.Rotate90(direction: 1);
-        return intermediate.Rotate90(direction: 1);
+        return pix.Rotate(orientation.Radians);
     }
 
     private static int NormalizeDegrees(int degrees)
@@ -149,9 +133,12 @@ public enum DocumentLanguage
     Ro,
 }
 
-public readonly record struct OrientationDegrees(int Degrees);
+public readonly record struct OrientationDegrees(int Degrees)
+{
+    public float Radians => float.DegreesToRadians(Degrees);
+}
 
-public sealed class ExtractedThesisDocumentInfo
+public readonly record struct ExtractedThesisDocumentInfo
 {
     public required ThesisDocumentType Type { get; init; }
     public required DocumentLanguage DocumentLanguage { get; init; }
@@ -211,12 +198,13 @@ internal readonly record struct RecognizedPageCandidate
 
         var score = confidence;
         score += ScoreLanguage(language, normalizedText);
-        if (documentType is not null)
+        if (documentType != ThesisDocumentType.None)
         {
             score += 40;
         }
 
-        if (!string.IsNullOrWhiteSpace(studentName))
+        Debug.Assert(studentName != "");
+        if (studentName != null)
         {
             score += 25;
         }

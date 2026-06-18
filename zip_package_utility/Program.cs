@@ -5,7 +5,6 @@ using System.Text.Unicode;
 using CommandDotNet;
 using DocumentDatabase;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.ObjectPool;
 using SimpleName;
 using ThesisReview.Common;
 
@@ -22,8 +21,7 @@ sealed class Program
     {
         var images = Directory
             .EnumerateFiles(args.ScannedImagesPath, searchPattern: "*.png")
-            .OrderBy(ParseScannedImageOrder)
-            .ToArray();
+            .Select(x => new FileInfo(x));
 
         var services = new ServiceCollection();
         services.AddOptions<ScannedThesisDocumentsRecognizerSettings>().Configure(opts =>
@@ -31,10 +29,31 @@ sealed class Program
             opts.TesseractTrainedModelsDataPath = args.TesseractDataPath;
         });
         services.AddTransient<ScannedThesisDocumentsRecognizer>();
-        var sp = services.BuildServiceProvider();
+        using var sp = services.BuildServiceProvider();
         await using var scope = sp.CreateAsyncScope();
 
-        var resultDict = new ConcurrentDictionary<string, ExtractedThesisDocumentInfo>();
+        var results = await Classify(images, scope.ServiceProvider, cancellationToken);
+        results = InferDeclarationStudents(results);
+        var resultsDict = results.ToDictionary(x => x.File.Name, x => x.Info);
+
+        var options = new JsonSerializerOptions()
+        {
+            WriteIndented = true,
+            Encoder = JavaScriptEncoder.Create(UnicodeRanges.All),
+        };
+        var serialized = JsonSerializer.Serialize(resultsDict, options: options);
+        Console.WriteLine(serialized);
+    }
+
+    private static DateTime Order(FileInfo f) => f.CreationTime;
+    private readonly record struct ClassifiedImage(FileInfo File, ExtractedThesisDocumentInfo Info);
+
+    private static async Task<IEnumerable<ClassifiedImage>> Classify(
+        IEnumerable<FileInfo> images,
+        IServiceProvider sp,
+        CancellationToken cancellationToken)
+    {
+        var results = new ConcurrentBag<ClassifiedImage>();
 
         const int concurrencyLimit = 8;
         var pool = new LimitedPool<ScannedThesisDocumentsRecognizer>(
@@ -44,45 +63,35 @@ sealed class Program
         await Parallel.ForEachAsync(images, cancellationToken, async (image, cancellationToken) => 
         {
             using var recognizer = await pool.Rent(cancellationToken);
-            var output = await recognizer.Value.Recognize(image, cancellationToken);
-            if (output is null)
+            var output = await recognizer.Value.Recognize(image.FullName, cancellationToken);
+            if (output.Type != ThesisDocumentType.None)
             {
                 Console.Error.WriteLine($"Could not determine the type of {image}");
                 return;
             }
-            resultDict.TryAdd(image, output);
+            results.Add(new(image, output));
         });
 
-        var options = new JsonSerializerOptions()
-        {
-            WriteIndented = true,
-            Encoder = JavaScriptEncoder.Create(UnicodeRanges.All),
-        };
-        var results = FillMissingDeclarationNames(resultDict);
-        var serialized = JsonSerializer.Serialize(results, options: options);
-        Console.WriteLine(serialized);
+        var ordered = results.OrderBy(x => Order(x.File));
+        return ordered;
+
     }
 
-    private static Dictionary<string, ExtractedThesisDocumentInfo> FillMissingDeclarationNames(
-        ConcurrentDictionary<string, ExtractedThesisDocumentInfo> results)
+    private static IEnumerable<ClassifiedImage> InferDeclarationStudents(
+        IEnumerable<ClassifiedImage> input)
     {
-        var orderedResults = results
-            .OrderBy(pair => ParseScannedImageOrder(pair.Key))
-            .ToArray();
-
-        ExtractedThesisDocumentInfo? latestTitlePage = null;
-        var ret = new Dictionary<string, ExtractedThesisDocumentInfo>();
-
-        foreach (var (filePath, info) in orderedResults)
+        var latestTitlePage = default(ExtractedThesisDocumentInfo);
+        foreach (var (file, info) in input)
         {
             var result = info;
-            if (info.Type == ThesisDocumentType.TitlePage &&
-                !string.IsNullOrWhiteSpace(info.StudentName))
+            if (info.Type == ThesisDocumentType.TitlePage 
+                && info.StudentName != null)
             {
                 latestTitlePage = info;
             }
-            else if (info.Type == ThesisDocumentType.Declaration &&
-                     latestTitlePage is not null)
+            else if (info.Type == ThesisDocumentType.Declaration 
+                && latestTitlePage.Type == ThesisDocumentType.None
+                && info.StudentName is null)
             {
                 result = new()
                 {
@@ -93,31 +102,8 @@ sealed class Program
                     Orientation = info.Orientation,
                 };
             }
-
-            ret.Add(filePath, result);
+            yield return new ClassifiedImage(file, result);
         }
-
-        return ret;
-    }
-
-    private static ScannedImageOrder ParseScannedImageOrder(string filePath)
-    {
-        var fileName = Path.GetFileNameWithoutExtension(filePath);
-        var parts = fileName.Split("-page-", StringSplitOptions.TrimEntries);
-        if (parts.Length == 2 &&
-            int.TryParse(parts[0], out var documentIndex) &&
-            int.TryParse(parts[1], out var pageIndex))
-        {
-            return new(
-                DocumentIndex: documentIndex,
-                PageIndex: pageIndex,
-                FilePath: filePath);
-        }
-
-        return new(
-            DocumentIndex: int.MaxValue,
-            PageIndex: int.MaxValue,
-            FilePath: filePath);
     }
 
     public async Task SplitPdfPagesIntoImages(
