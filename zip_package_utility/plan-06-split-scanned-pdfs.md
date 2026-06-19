@@ -15,8 +15,11 @@ The application function should:
 - register each image document
 - store the generated image format in the document row
 - persist `split_pages`
-- add generic document relations between source PDF and generated images
+- persist dependencies between source PDF and generated images
 - add base path relations between source and output roots
+
+Page image identity is source PDF document plus source page number. Changing the
+generated image format creates a new document.
 
 ## Page numbers
 
@@ -36,6 +39,7 @@ Cover:
 
 - one PDF split into multiple images
 - generated image format persisted independently from path extension
+- changed image format creates a new document
 - page number persistence
 - rerun without duplicate image rows
 - missing source PDF skipped

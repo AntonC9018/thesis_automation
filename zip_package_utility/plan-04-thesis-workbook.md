@@ -9,7 +9,8 @@ name remaps.
 
 The application function should:
 
-- register the workbook as a document if needed
+- read the workbook as input data; do not register the workbook as a document in
+  v1
 - parse thesis rows
 - upsert students
 - upsert teachers
@@ -21,10 +22,15 @@ Aliases and remaps are required before matching operations run.
 
 ## Questions to settle during implementation
 
-- exact natural key for a student
-- exact natural key for a teacher
-- whether thesis identity is student-based, title-based, or workbook-row-based
 - how to represent Romanian/Russian/English thesis names
+
+## Decisions
+
+- Persist ScheduleLib names as merged strings.
+- Parse persisted names back with `NameHelper.Parse`.
+- If duplicate thesis rows are imported, log with `ILogger<>` and let the latest
+  row win for v1.
+- Configure Microsoft logging to output to console.
 
 ## Tests
 

@@ -16,7 +16,7 @@ The domain code should depend on abstractions, not EF-generated entities.
 
 ## EF Core decision
 
-EF Core is acceptable if it remains an implementation detail of
+Try EF Core for v1. EF Core must remain an implementation detail of
 `ThesisReview.DataAccess.Sqlite`.
 
 Generated/scaffolded types should stay inside the SQLite project. Domain code
@@ -34,8 +34,8 @@ Suggested current-state tables:
 
 - `base_paths`
 - `documents`
-- `document_relations`
 - `base_path_relations`
+- configured roots/current config table
 - `students`
 - `teachers`
 - `theses`
@@ -46,6 +46,13 @@ Suggested current-state tables:
 - `image_classifications`
 - `package_members`
 - `document_dependents`
+
+Do not persist generic `document_relations` as a standalone table in v1.
+Reconstruct domain `RelatedDocuments` from typed workflow facts and
+`document_dependents`.
+
+Persist ScheduleLib names as merged strings and parse them back with
+`NameHelper.Parse`.
 
 ## Document table
 
@@ -89,3 +96,4 @@ Add database tests for:
 - uniqueness constraints
 - upsert/ensure behavior
 - missing file rows remaining valid
+- invalid persisted type/format rows are reported and ignored during projection

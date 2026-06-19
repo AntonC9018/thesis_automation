@@ -68,6 +68,8 @@ For example, a scanned page image may currently be PNG, but it could later be
 JPEG without changing the document type.
 
 The exact enum should be defined in code near the document database domain.
+For v1, document type is derived from base path tag except for mixed/service
+paths, which do not imply a normal automatically imported document type.
 
 ## Base paths
 
@@ -80,14 +82,18 @@ Base path tags should be stable for a given base path.
 
 ## Relations
 
-Generic document relations are undirected edges used to reconstruct implicit
-document groups.
+Generic document relations are undirected edges used in the domain model to
+reconstruct implicit document groups. They are not persisted as a standalone
+SQLite table in v1.
 
 Generic base path relations are undirected edges used to show that groups of
 base paths participate in the same workflow.
 
-These generic relations are useful for navigation, but they do not replace typed
-workflow facts.
+Generic document relations are reconstructed from persisted workflow facts and
+document dependencies. They are read-only from the client perspective.
+
+Generic base path relations may still be persisted where they represent durable
+path relationships.
 
 ## Typed workflow facts
 
@@ -98,12 +104,13 @@ The v1 schema should include typed facts for:
 
 - split pages: source scanned PDF, image document, source page number
 - image classifications: image document, document kind, language, orientation,
-  extracted student name, extracted title, classification timestamp
+  extracted student name, extracted title, classification timestamp,
+  classification source
 - document-to-thesis links: document, thesis
 - package members: zip document, document included in the package
 - document dependents: source document, generated document affected by changes
 
-Generic relations can still be written alongside typed facts for broad
+Generic document relations should be reconstructed from typed facts for broad
 navigation and compatibility with the current in-memory model.
 
 ## Thesis data
@@ -149,6 +156,9 @@ For v1:
 The database should contain enough dependency information to determine which
 generated documents are affected by a reclassification or reassignment.
 
+`document_dependents` is the persisted mutable dependency table. Domain
+`RelatedDocuments` should be reconstructed from dependencies and workflow facts.
+
 ## Missing files
 
 Application functions must check whether referenced files exist before
@@ -191,6 +201,27 @@ Each CLI-exposed operation should therefore have:
 
 CLI-specific tests should focus on argument parsing and wiring. Behavioral tests
 belong on the application functions.
+
+## Error handling
+
+Application functions should accept `ErrorSink` explicitly. Do not resolve
+`ErrorSink` from DI.
+
+Batch-style operations should pass document IDs and an explicit sink to services,
+return results only for documents that did not fail, then use those successful
+results for subsequent work. At the end of the operation sequence, present all
+errors through `ErrorPresenter`.
+
+Errors that belong to a document should carry the `DocumentId`. Add an
+`IDocumentError` interface with a `DocumentId` property if it reduces duplicate
+filtering code.
+
+Wrapped error sinks should be small `readonly record struct` wrappers around an
+`ErrorSink` and should expose typed methods for the small set of errors a
+service can produce.
+
+Use `ILogger<>` for operational logging and progress messages. Configure
+Microsoft logging to output to console for the CLI host.
 
 ## Testing
 

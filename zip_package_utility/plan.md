@@ -44,7 +44,7 @@ state. A document row can remain even if the file is missing from disk.
 Each detailed step is in a separate document so later agent runs can execute one
 step at a time.
 
-0. [plan-00-cross-cutting-decisions.md](plan-00-cross-cutting-decisions.md)
+0. [decisions.md](decisions.md)
 1. [plan-01-data-access-schema.md](plan-01-data-access-schema.md)
 2. [plan-02-documentdb-projection.md](plan-02-documentdb-projection.md)
 3. [plan-03-file-import.md](plan-03-file-import.md)
@@ -56,8 +56,9 @@ step at a time.
 9. [plan-09-generate-packages.md](plan-09-generate-packages.md)
 10. [plan-10-rerun-and-regeneration.md](plan-10-rerun-and-regeneration.md)
 11. [plan-11-future-history.md](plan-11-future-history.md)
+12. [plan-12-manual-classification.md](plan-12-manual-classification.md)
 
-Plan 00 contains cross-cutting contracts and open questions that cannot be
+`decisions.md` contains cross-cutting contracts and open questions that cannot be
 reliably inferred from the current proof-of-concept code. Resolve the relevant
 questions before implementing the affected step.
 
@@ -90,9 +91,10 @@ outputs and mark affected generated documents stale.
 6. Register scanned PDFs.
 7. Split scanned PDFs into page image documents.
 8. Classify page images using OCR.
-9. Assign classified pages to theses.
-10. Generate zip packages from the latest domain state.
-11. Rerun targeted steps and regenerate stale dependents as needed.
+9. Optionally apply manual page classification corrections.
+10. Assign classified pages to theses.
+11. Generate zip packages from the latest domain state.
+12. Rerun targeted steps and regenerate stale dependents as needed.
 
 ## Testing expectations
 
@@ -105,6 +107,8 @@ Each step should include focused tests for:
 - explicit document ID/path validation
 - correct domain projection from database rows
 - deterministic reconstruction of package inputs from persisted state
+- error-sink filtering and reporting
+- manual classification
 
 CLI-specific tests should stay narrow: argument parsing, validation, and service
 wiring. Behavioral tests should call the application functions directly.

@@ -24,8 +24,17 @@ Examples:
 `document_dependents` should record source document to generated document
 relationships needed for invalidation.
 
+The minimal relation is source document to dependent generated document. A
+reason/kind field is not needed for v1.
+
+Detailed transaction boundaries and partial-progress persistence are deferred
+for v1. Long-running operations should log progress as they go.
+
 For packages, `package_members` provides the exact input set used during the
 last generation.
+
+Domain `RelatedDocuments` should be reconstructed from workflow facts and
+dependencies. Generic document relations are not persisted directly in v1.
 
 ## Tests
 
@@ -36,3 +45,4 @@ Cover:
 - rerun package generation for one student/thesis
 - invalid document type rejected
 - dependent package marked stale
+- failed documents are filtered using explicit `ErrorSink` context

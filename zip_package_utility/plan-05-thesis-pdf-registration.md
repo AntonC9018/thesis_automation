@@ -14,7 +14,8 @@ The application function should:
 - persist extracted title-page data
 - match parsed author names against thesis workbook data and aliases
 - write `document_thesis_links`
-- write generic document relations where useful
+- write dependency rows for generated documents affected by the thesis PDF link
+  when needed
 
 ## Rerun behavior
 

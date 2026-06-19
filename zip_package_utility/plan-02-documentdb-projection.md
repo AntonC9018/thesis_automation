@@ -11,7 +11,8 @@ Projection should populate:
 
 - `DocumentDb`
 - `UniquePathDocumentDb`
-- `RelatedDocuments`
+- read-only `RelatedDocuments` reconstructed from typed workflow facts and
+  dependencies
 - `RelatedPaths`
 - image classification lookup
 - thesis/student/package lookup data needed by later operations
@@ -35,9 +36,11 @@ corrupted rows.
 Examples:
 
 - document references an existing base path ID
-- relation endpoints reference known documents
+- persisted relation/dependency endpoints reference known documents
 - typed workflow rows reference documents with expected document types
 - document format extensions map to domain file format values
+- invalid persisted rows are reported and ignored instead of entering the
+  domain model
 
 ## Tests
 
@@ -47,7 +50,7 @@ state:
 - base paths
 - documents
 - document type and file format mapping
-- document relations
+- reconstructed document groups/`RelatedDocuments`
 - base path relations
 - split pages
 - classifications
