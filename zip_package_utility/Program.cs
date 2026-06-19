@@ -33,7 +33,7 @@ sealed class Program
         
         var services = new ServiceCollection();
         services.AddSingleton<IConfiguration>(configuration);
-        ZipPackageUtilityServices.Register(services);
+        Registration.Register(services);
         services
             .AddOptions<ScannedThesisDocumentsRecognizerSettings>()
             .BindConfiguration("ScannedThesisImages");
@@ -244,9 +244,12 @@ sealed class Program
             Console.WriteLine(
                 $"Parsed thesis author names: {doc.FilePath}: {FormatTitlePageAuthors(titlePages)}");
 
+            string AuthorForMatching()
+            {
+            }
             var authorForWorkbookMatch =
                 titlePages.FirstOrDefault(x =>
-                    x.Language == ThesisReview.WrittenThesisLanguage.Ro
+                    x.Language == WrittenThesisLanguage.Ro)
                     && !string.IsNullOrWhiteSpace(x.Author))?.Author
                 ?? titlePages
                     .Select(x => x.Author)
@@ -339,19 +342,11 @@ sealed class Program
     }
 }
 
-// For now just these fields
-sealed class ThesisData
-{
-    public required Name StudentName;
-    public string? RussianThesisName;
-    public required string RomanianThesisName;
-}
-
 public readonly record struct ClassifiedPageInfo(
     DocumentId ImageId,
     ExtractedThesisDocumentInfo Classification);
 
-sealed class PackUpZipsSummary
+public sealed class PackUpZipsSummary
 {
     public int ScannedPdfsProcessed;
     public int GeneratedImages;

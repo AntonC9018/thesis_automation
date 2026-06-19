@@ -2,7 +2,9 @@ using DocumentDatabase;
 using ThesisReview;
 using ThesisReview.Common;
 
-sealed class ClassifiedPageStudentAssignmentService(
+namespace ThesisReview;
+
+public sealed class ClassifiedPageStudentAssignmentService(
     RelatedDocuments relatedDocuments,
     ImageStudentLookup imageStudentLookup,
     IDocumentDb db)

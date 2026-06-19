@@ -1,11 +1,11 @@
 using System.Text.RegularExpressions;
+using ScheduleLib.Helper;
 using ThesisReview;
 using UglyToad.PdfPig;
 using UglyToad.PdfPig.Content;
 
 public sealed record ThesisTitlePageData(
     int PageNumber,
-    WrittenThesisLanguage Language,
     string? University,
     string? Faculty,
     string? Department,
@@ -18,6 +18,12 @@ public sealed record ThesisTitlePageData(
     string? Group,
     int? Year);
 
+public readonly record struct TitlePages()
+{
+    public readonly OneForEachEnumMemberArray<WrittenThesisLanguage, ThesisTitlePageData?> Values = new();
+    public readonly ThesisTitlePageData? Get(WrittenThesisLanguage lang) => Values[lang];
+}
+
 public static class ThesisTitlePageReader
 {
     private static readonly Regex YearRegex =
@@ -29,30 +35,32 @@ public static class ThesisTitlePageReader
     private static readonly Regex GroupRegex =
         new(@"\b(?:[A-Z]{1,3}\d{4}|[А-ЯA-Z]{1,3}\d{4})\b", RegexOptions.Compiled);
 
-    public static IReadOnlyList<ThesisTitlePageData> ReadTitlePages(Stream pdfStream)
+    public static TitlePages ReadTitlePages(Stream pdfStream)
     {
         if (pdfStream.CanSeek)
             pdfStream.Position = 0;
 
         using var document = PdfDocument.Open(pdfStream);
 
-        var result = new List<ThesisTitlePageData>();
-
         // Only title pages. In these documents: RO title page + RU title page.
         var pagesToRead = Math.Min(2, document.NumberOfPages);
+        var result = new TitlePages();
 
         for (var i = 1; i <= pagesToRead; i++)
         {
             var page = document.GetPage(i);
             var lines = ReadVisualLines(page);
 
-            result.Add(ParseTitlePage(i, lines));
+            var t = ParseTitlePage(i, lines);
+            result.Values[t.Language] = t.Data;
         }
 
         return result;
     }
 
-    private static ThesisTitlePageData ParseTitlePage(int pageNumber, string[] lines)
+    private static (WrittenThesisLanguage Language, ThesisTitlePageData Data) ParseTitlePage(
+        int pageNumber,
+        string[] lines)
     {
         var lang = DetectLanguage(lines);
 
@@ -104,9 +112,8 @@ public static class ThesisTitlePageReader
                 ? int.Parse(ym.Groups[1].Value)
                 : (int?)null;
 
-        return new ThesisTitlePageData(
+        return (lang, new ThesisTitlePageData(
             pageNumber,
-            lang,
             university,
             faculty,
             department,
@@ -118,7 +125,7 @@ public static class ThesisTitlePageReader
             advisor,
             group,
             year
-        );
+        ));
     }
 
     private static string[] ReadVisualLines(Page page)
