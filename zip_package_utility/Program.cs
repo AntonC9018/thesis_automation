@@ -82,10 +82,7 @@ sealed class Program
         var outputBasePathService = scope.ServiceProvider.GetRequiredService<OutputBasePathService>();
         var splitter = scope.ServiceProvider.GetRequiredService<ScannedPdfImageSplitter>();
 
-        var thesisPdfs = importService.ImportRecursive(
-            inputPaths: packArgs.ThesisPdfPaths,
-            format: DocumentFormat1.Pdf,
-            basePathTag: BasePathTag.ThesisPdf);
+        var thesisPdfs = importService.ImportRecursive(packArgs.ThesisPdfPaths, BasePathTag.ThesisPdf);
         foreach (var thesisPdf in thesisPdfs)
         {
             Console.WriteLine($"Imported thesis PDF: {db.Get(thesisPdf).FullPath}");
@@ -93,10 +90,7 @@ sealed class Program
         var workbookMatcher = StudentNameMatcher.CreateWorkbookMatcher(students);
         ParseAndMatchThesisPdfs(new(thesisPdfs), students, workbookMatcher, db, summary);
 
-        var scannedPdfIds = importService.ImportRecursive(
-            inputPaths: packArgs.ScannedPdfPaths,
-            format: DocumentFormat1.Pdf,
-            basePathTag: BasePathTag.ScannedPdf);
+        var scannedPdfIds = importService.ImportRecursive(packArgs.ScannedPdfPaths, BasePathTag.ScannedPdf);
         summary.ScannedPdfsProcessed = scannedPdfIds.Length;
         foreach (var scannedPdf in scannedPdfIds)
         {
@@ -104,7 +98,7 @@ sealed class Program
         }
 
         var scannedPngBasePathId = outputBasePathService.EnsureOutputBasePath(
-            path: packArgs.ScannedPngsPath,
+            packArgs.ScannedPngsPath,
             tag: BasePathTag.ScannedPng,
             clean: false);
         var splitImageIds = await splitter.SplitToImages(
@@ -120,7 +114,6 @@ sealed class Program
             .Select(x => new ClassifiedPageInfo(
                 ImageId: x.Id,
                 Classification: x.Classification))
-            .OrderBy(x => x.ImageId.Value)
             .ToList();
 
         foreach (var page in classified)

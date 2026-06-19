@@ -1,12 +1,26 @@
 using DocumentDatabase;
 
-public sealed class DocumentImportService(IDocumentDb db)
+public sealed class DocumentImportService(UniquePathDocumentDb db)
 {
-    public DocumentId[] ImportRecursive(
+    // Outputs the imported documents.
+    public List<DocumentId> ImportRecursive(
         IReadOnlyList<string> inputPaths,
         BasePathTag basePathTag,
-        DocumentFormat1 format)
+        DocumentFormat1 format = default)
     {
+        if (format == default)
+        {
+            format = basePathTag switch
+            {
+                BasePathTag.ScannedPdf => DocumentFormat1.Pdf,
+                BasePathTag.ThesisPdf => DocumentFormat1.Pdf,
+                BasePathTag.Formular => DocumentFormat1.Docx,
+                BasePathTag.ZipPackage => DocumentFormat1.Zip,
+                BasePathTag.Aviz => DocumentFormat1.Docx,
+                BasePathTag.AntiplagiatReports => DocumentFormat1.Pdf,
+                _ => throw new NotSupportedException(),
+            };
+        }
         var result = new List<DocumentId>();
         foreach (var group in EnumerateImportGroups(inputPaths, format))
         {
@@ -18,35 +32,34 @@ public sealed class DocumentImportService(IDocumentDb db)
 
             foreach (var file in group.FilePaths)
             {
-                var doc = db.EnsureDocument(new()
+                bool added = db.TryAddDocument(new()
                 {
                     DocumentFormat = format,
                     FilePath = FilePath.CreateRelativeToBasePath(basePath: group.BasePath, file),
                     BasePath = basePathId,
-                });
-                result.Add(doc.Id);
+                }, out var doc);
+                if (added)
+                {
+                    result.Add(doc.Id);
+                }
             }
         }
 
-        return result
-            .OrderBy(x => x.Value)
-            .ToArray();
+        return result;
     }
 
-    public DocumentId[] ImportScannedPngDirectory(string path)
+    public List<DocumentId> ImportScannedPngDirectory(string path)
     {
         return ImportRecursive([path], BasePathTag.ScannedPng, DocumentFormat1.Png);
     }
 
-    public DocumentId[] GetDocumentsInBasePath(
+    public IEnumerable<DocumentId> GetDocumentsInBasePath(
         BasePathId basePathId,
         DocumentFormat1 format)
     {
         return db.GetDocuments(basePathId)
             .Where(x => x.Format == format)
-            .Select(x => x.Id)
-            .OrderBy(x => x.Value)
-            .ToArray();
+            .Select(x => x.Id);
     }
 
     private readonly record struct ImportGroup(

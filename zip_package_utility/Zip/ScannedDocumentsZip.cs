@@ -25,7 +25,7 @@ public sealed class ScannedThesisDocumentsZipState
 
     public Thesis Thesis { get; }
     public OptionalDocumentId OriginalThesisPdfId { get; set; } = OptionalDocumentId.Null;
-    public List<ThesisTitlePageData> OriginalTitlePages { get; } = [];
+    public TitlePages OriginalTitlePages { get; } = new();
     public List<string> LatinAliases { get; } = [];
     public List<string> CyrillicAliases { get; } = [];
     public OneForEachEnumMemberArray<ScannedThesisDocumentType, List<ClassifiedPageInfo>> Buckets { get; } =
@@ -42,23 +42,8 @@ public sealed class ScannedThesisDocumentsZipState
             {
                 return true;
             }
-            foreach (var tpage in OriginalTitlePages)
-            {
-                Debug.Assert(tpage.Author != "");
-                Debug.Assert(tpage.Title != "");
-            }
-            foreach (var tpage in OriginalTitlePages)
-            {
-                if (tpage.Language != WrittenThesisLanguage.Ru)
-                {
-                    continue;
-                }
-                if (tpage.Author != null && tpage.Title != null)
-                {
-                    return true;
-                }
-            }
-            return false;
+            var russianPage = OriginalTitlePages.Get(WrittenThesisLanguage.Ru);
+            return russianPage != null;
         }
     }
 
@@ -66,7 +51,7 @@ public sealed class ScannedThesisDocumentsZipState
     {
         foreach (var page in titlePages)
         {
-            if (string.IsNullOrWhiteSpace(page.Author))
+            if (page.Author == null)
             {
                 continue;
             }

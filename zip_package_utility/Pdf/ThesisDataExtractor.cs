@@ -4,6 +4,7 @@ using ThesisReview;
 using UglyToad.PdfPig;
 using UglyToad.PdfPig.Content;
 
+// TODO: Enforce invariant that none of the strings can be empty strings, either null or someting.
 public sealed record ThesisTitlePageData(
     int PageNumber,
     string? University,
@@ -16,7 +17,9 @@ public sealed record ThesisTitlePageData(
     string? DepartmentHead,
     string? ScientificAdvisor,
     string? Group,
-    int? Year);
+    int? Year)
+{
+}
 
 public readonly record struct TitlePages()
 {

@@ -73,3 +73,10 @@ foreach (var w in warningPayload)
 
 // ... use presentWarnings in some way
 ```
+
+
+## Programming principles
+
+ENFORCE the invariants with assertions, not with defensive programming.
+We DON'T DO defensive programming in this codebase.
+
