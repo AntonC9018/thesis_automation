@@ -36,8 +36,6 @@ Known accepted skips for this local subset include:
 
 - many workbook students skipped with `no matched original thesis PDF`, because
   the local thesis PDF directory is only a subset of the workbook;
-- some matched thesis students skipped for missing scanned-package requirements
-  such as declaration or aviz pages.
 
 
 - `Prenume NumeNou` unmatched in the workbook matcher. She has a thesis in the source (she changed last name to NumeNou from NumeVechi)

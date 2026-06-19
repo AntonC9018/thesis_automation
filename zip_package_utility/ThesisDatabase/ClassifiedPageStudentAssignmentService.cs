@@ -118,11 +118,29 @@ public sealed class ClassifiedPageStudentAssignmentService(
         StudentPackageCollection students,
         PackUpZipsSummary summary)
     {
+        LocalStudentId? previousMatchedStudentId = null;
         foreach (var pageMatch in pageMatches)
         {
             var page = pageMatch.Page;
             if (!pageMatch.Match.HasValue)
             {
+                if (TryInferStudentFromPreviousMatchedPage(
+                        page: page,
+                        previousMatchedStudentId: previousMatchedStudentId,
+                        studentId: out var inferredStudentId))
+                {
+                    var inferredStudent = students[inferredStudentId];
+                    summary.MatchedStudentIndices.Add(inferredStudentId);
+                    Console.WriteLine(
+                        $"Student match result: image {db.Get(page.ImageId).FilePath}: " +
+                        $"inferred declaration -> '{inferredStudent.StudentDisplayName}' from previous matched page.");
+                    AssignPageToStudent(
+                        page: page,
+                        student: inferredStudent,
+                        studentId: inferredStudentId);
+                    continue;
+                }
+
                 summary.UnmatchedOrAmbiguousDocuments++;
                 Console.WriteLine(
                     $"Student match result: image {db.Get(page.ImageId).FilePath}: skipped; {pageMatch.Match.Reason}");
@@ -130,6 +148,7 @@ public sealed class ClassifiedPageStudentAssignmentService(
             }
 
             var studentId = pageMatch.Match.StudentId;
+            previousMatchedStudentId = studentId;
             var student = students[studentId];
             summary.MatchedStudentIndices.Add(studentId);
             AssignPageToStudent(
@@ -139,11 +158,36 @@ public sealed class ClassifiedPageStudentAssignmentService(
         }
     }
 
+    private static bool TryInferStudentFromPreviousMatchedPage(
+        ClassifiedPageInfo page,
+        LocalStudentId? previousMatchedStudentId,
+        out LocalStudentId studentId)
+    {
+        if (page.Classification.Type == ThesisDocumentType.Declaration
+            && string.IsNullOrWhiteSpace(page.Classification.StudentName)
+            && previousMatchedStudentId.HasValue)
+        {
+            studentId = previousMatchedStudentId.Value;
+            return true;
+        }
+
+        studentId = default;
+        return false;
+    }
+
     private void AssignPageToStudent(
         ClassifiedPageInfo page,
         ScannedThesisDocumentsZipState student,
         LocalStudentId studentId)
     {
+        if (page.Classification.Type == ThesisDocumentType.None)
+        {
+            Console.WriteLine(
+                $"Student match result: image {db.Get(page.ImageId).FilePath}: " +
+                $"student '{student.StudentDisplayName}' assigned, discarded unclassified page.");
+            return;
+        }
+
         if (!TryMapBucket(page.Classification, out var bucket))
         {
             Console.WriteLine(

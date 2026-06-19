@@ -434,7 +434,7 @@ public sealed class StudentNameRemapper : INameRemapper
             name = name.Copy();
 
             var t = name.LastName;
-            t[0] = "NumeVechi";
+            t[0] = "NumeNou";
             name.LastName = t;
         }
         return name;
