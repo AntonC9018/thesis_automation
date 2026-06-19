@@ -44,6 +44,11 @@ state. A document row can remain even if the file is missing from disk.
 Each detailed step is in a separate document so later agent runs can execute one
 step at a time.
 
+Preparation steps must run before the persistence rewrite steps:
+
+Prep A. [plan-00a-current-classifier-smoke-test.md](plan-00a-current-classifier-smoke-test.md)
+Prep B. [plan-00b-domain-model-prep.md](plan-00b-domain-model-prep.md)
+
 0. [decisions.md](decisions.md)
 1. [plan-01-data-access-schema.md](plan-01-data-access-schema.md)
 2. [plan-02-documentdb-projection.md](plan-02-documentdb-projection.md)
@@ -82,6 +87,15 @@ outputs and mark affected generated documents stale.
 
 ## High-level workflow
 
+Before the SQLite-backed workflow starts:
+
+1. Verify the current classifier and `PackUpZips` flow against the currently
+   present documents.
+2. Prepare the current codebase for the better specified domain model while
+   keeping the current manual `PackUpZips` smoke command runnable.
+
+Then implement the persistent workflow:
+
 1. Initialize/open SQLite.
 2. Load base paths, documents, relations, and workflow facts into domain
    services.
@@ -112,3 +126,6 @@ Each step should include focused tests for:
 
 CLI-specific tests should stay narrow: argument parsing, validation, and service
 wiring. Behavioral tests should call the application functions directly.
+
+Preparation steps 00A and 00B are exceptions: verify them with the documented
+manual `PackUpZips` command, not with automatic tests.

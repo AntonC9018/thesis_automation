@@ -26,6 +26,17 @@ If using database-first EF Core, customize the T4 templates so generated output
 matches the codebase style. The default templates should not define the public
 domain model.
 
+Schema changes are owned by versioned SQL migration scripts, not EF migrations.
+The application startup path should migrate an older local SQLite database using
+those scripts before normal data access runs. EF scaffolded types may be
+regenerated from the updated database schema during development, but migration
+scripts must not depend on the latest scaffolded model being valid for an older
+database shape.
+
+Raw SQL is allowed inside `ThesisReview.DataAccess.Sqlite` for migrations,
+queries, and schema operations that EF makes awkward. Keep it behind the data
+access abstraction boundary.
+
 ## Schema v1
 
 Use application-assigned integer IDs.
@@ -79,6 +90,8 @@ Add uniqueness constraints for logical current-state rows. Examples:
 - `base_paths.path`
 - `(documents.base_path_id, documents.relative_path)`
 - `split_pages.image_document_id`
+- logical split output key: source document, source page number, and generated
+  image format
 - `image_classifications.image_document_id`
 - `(package_members.zip_document_id, package_members.document_id)`
 
@@ -94,6 +107,7 @@ Add database tests for:
 - persistence mappings between SQLite rows and domain types
 - format stored independently from path extension
 - uniqueness constraints
+- migrating an older SQLite schema version with SQL migrations
 - upsert/ensure behavior
 - missing file rows remaining valid
 - invalid persisted type/format rows are reported and ignored during projection

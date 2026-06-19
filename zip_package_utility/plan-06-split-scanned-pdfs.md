@@ -18,8 +18,15 @@ The application function should:
 - persist dependencies between source PDF and generated images
 - add base path relations between source and output roots
 
-Page image identity is source PDF document plus source page number. Changing the
-generated image format creates a new document.
+For a given generated image format, page image identity is source PDF document
+plus source page number. Changing the generated image format creates a new
+document.
+
+Generated image paths are implementation details. The splitter may reuse an
+existing path or write to a fresh path, including GUID-based run directories, as
+long as the persisted image document row points at the current file. No later
+operation should infer source PDF, page number, generated format, or page order
+from the image path.
 
 ## Page numbers
 
@@ -31,7 +38,9 @@ Do not rely only on generated filenames or document IDs to infer page order.
 ## Rerun behavior
 
 For a source PDF, determine whether clean split outputs already exist. If not,
-regenerate the missing or stale outputs.
+regenerate the missing or stale outputs. Reruns should avoid duplicate logical
+split outputs by using source PDF document, source page number, and generated
+image format as the logical key.
 
 ## Tests
 
@@ -41,6 +50,7 @@ Cover:
 - generated image format persisted independently from path extension
 - changed image format creates a new document
 - page number persistence
+- generated paths are not used to infer page order or source document
 - rerun without duplicate image rows
 - missing source PDF skipped
 - stale output regenerated

@@ -28,7 +28,9 @@ The minimal relation is source document to dependent generated document. A
 reason/kind field is not needed for v1.
 
 Detailed transaction boundaries and partial-progress persistence are deferred
-for v1. Long-running operations should log progress as they go.
+for v1. This means interrupted operations may leave partially updated state.
+Reruns must be idempotent and should repair current-state rows for the targeted
+documents. Long-running operations should log progress as they go.
 
 For packages, `package_members` provides the exact input set used during the
 last generation.

@@ -19,6 +19,12 @@ The application function should:
 - replace package members for the generated package
 - mark the package clean
 
+Detailed transaction boundaries are deferred for v1. Still, the normal
+successful write order should not mark a package clean before its current file,
+metadata, dependency rows, and package members have been written. If the process
+is interrupted and leaves partial state, a later rerun should repair the
+package/member/dependency state.
+
 ## Package membership
 
 `package_members` records the documents that were used to build the current zip.

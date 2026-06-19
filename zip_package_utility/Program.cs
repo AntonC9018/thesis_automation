@@ -36,7 +36,8 @@ sealed class Program
             .BindConfiguration("ScannedThesisImages");
         ItUsmWebsiteApi.Register(services);
         ThesisListParser.Register(services);
-        services.AddKeyedSingleton<INameRemapper, NothingNameRemapper>(NameMappingKeys.Teacher);
+        services.AddKeyedSingleton<INameRemapper, DoNothingNameRemapper>(NameMappingKeys.Teacher);
+        services.AddKeyedSingleton<INameRemapper, StudentNameRemapper>(NameMappingKeys.Student);
         
         configure?.Invoke(services);
         var sp = services.BuildServiceProvider(validateScopes: true);
@@ -421,10 +422,21 @@ public readonly record struct TempDirectory(string Path) : IDisposable
     }
 }
 
-public sealed class NothingNameRemapper : INameRemapper
+public sealed class StudentNameRemapper : INameRemapper
 {
     public ScheduleLib.Parsing.Name RemapName(ScheduleLib.Parsing.Name name)
     {
+        if (name.FirstName[0] == "Prenume" 
+                && name.FirstName[1] == null
+                && name.LastName[0] == "NumeVechi"
+                && name.LastName[1] == null)
+        {
+            name = name.Copy();
+
+            var t = name.LastName;
+            t[0] = "NumeVechi";
+            name.LastName = t;
+        }
         return name;
     }
 }

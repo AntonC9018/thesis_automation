@@ -18,9 +18,10 @@ Document types for v1:
   format `pdf` is supported by the code.
 - `ScannedSourceDocument`: derived from `BasePathTag.ScannedPdf`; currently only
   format `pdf` is supported by the split operation.
-- `ScannedPageImage`: derived from `BasePathTag.ScannedPng`; current generated
-  files may be `png`, but the type also allows future image formats such as
-  `jpg` or `jpeg`.
+- `ScannedPageImage`: derived from the scanned image output base path tag.
+  Conceptually this tag is `ScannedImage`; existing code may still call it
+  `ScannedPng` until the enum is renamed. Current generated files may be `png`,
+  but the type also allows future image formats such as `jpg` or `jpeg`.
 - `Aviz`: derived from `BasePathTag.Aviz`; a thesis review document.
 - `Formular`: derived from `BasePathTag.Formular`; a form filled in after the
   antiplagiarism report.
@@ -236,13 +237,17 @@ Things to define during split implementation:
 
 V1 decisions:
 
-- Page image identity is source PDF document plus source page number.
+- For a given generated image format, page image identity is source PDF document
+  plus source page number.
 - Changing the generated image format creates a new document.
-
-Remaining questions:
-
-- Should reruns reuse the same output path for the same source PDF/page/format,
-  or generate a fresh path while keeping the same document identity?
+- Generated image paths are implementation details. Reruns may reuse the same
+  path or write a fresh path, including GUID-based directories, as long as the
+  persisted document row is updated to point at the current file.
+- No domain or workflow code should infer source PDF, page number, generated
+  format, or page order from the generated image path.
+- The logical uniqueness key for split outputs is source PDF document, source
+  page number, and generated image format. The path is not part of that logical
+  identity.
 
 ## Classification and manual classification
 
@@ -378,12 +383,16 @@ V1 decisions:
 - EF-generated types stay inside the SQLite project.
 - Domain code talks to repositories/loaders from
   `ThesisReview.DataAccess.Abstractions`, not EF entities.
-
-Remaining questions:
-
-- Should schema changes be represented as SQL scripts, EF migrations, or both?
-- Is raw SQL allowed inside `ThesisReview.DataAccess.Sqlite` for queries or
-  schema operations that EF makes awkward?
+- Schema changes are represented as versioned SQL migrations. EF migrations are
+  not the source of truth for v1 because the intended flow is database-first EF
+  with rescaffolding after schema changes.
+- Application startup should be able to migrate an older local SQLite database
+  using the bundled SQL migrations before normal repositories/loaders run.
+- Migration scripts should not rely on the latest scaffolded EF model being
+  valid for the old database shape being migrated.
+- Raw SQL is allowed inside `ThesisReview.DataAccess.Sqlite` for migrations,
+  queries, and schema operations that EF makes awkward. Keep it behind the data
+  access abstraction boundary.
 
 ## Current-state vs future-history compatibility
 
@@ -436,6 +445,11 @@ Still required in v1:
 - individual operation reruns are idempotent
 - uniqueness constraints prevent accidental duplicate current-state rows
 - operation results expose partial failures clearly
+- operations may leave partially updated state if interrupted; a later rerun
+  should repair the affected current-state rows
+- normal successful operations should avoid marking generated documents clean
+  before their current metadata, dependencies, and package members have been
+  written
 - long-running operations should log progress as they go
 
 Deferred:

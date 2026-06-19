@@ -71,6 +71,12 @@ The exact enum should be defined in code near the document database domain.
 For v1, document type is derived from base path tag except for mixed/service
 paths, which do not imply a normal automatically imported document type.
 
+Generated file paths are mutable document metadata, not logical identity. For
+split page images, source PDF document, source page number, and generated image
+format identify the logical output. The filesystem path may be reused or changed
+on rerun, and page order must come from persisted source page numbers rather
+than generated filenames.
+
 ## Base paths
 
 A base path is an absolute filesystem path with a tag. Tags describe the role of
