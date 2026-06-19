@@ -1,30 +1,87 @@
 using System.Text.RegularExpressions;
+using System.Diagnostics;
 using ScheduleLib.Helper;
 using ThesisReview;
 using UglyToad.PdfPig;
 using UglyToad.PdfPig.Content;
 
-// TODO: Enforce invariant that none of the strings can be empty strings, either null or someting.
-public sealed record ThesisTitlePageData(
-    int PageNumber,
-    string? University,
-    string? Faculty,
-    string? Department,
-    string? Author,
-    string? Title,
-    string? Specialty,
-    string? ThesisType,
-    string? DepartmentHead,
-    string? ScientificAdvisor,
-    string? Group,
-    int? Year)
+public sealed record ThesisTitlePageData
 {
+    public int PageNumber { get; }
+    public string? University { get; }
+    public string? Faculty { get; }
+    public string? Department { get; }
+    public string? Author { get; }
+    public string? Title { get; }
+    public string? Specialty { get; }
+    public string? ThesisType { get; }
+    public string? DepartmentHead { get; }
+    public string? ScientificAdvisor { get; }
+    public string? Group { get; }
+    public int? Year { get; }
+
+    internal ThesisTitlePageData(
+        int pageNumber,
+        string? university,
+        string? faculty,
+        string? department,
+        string? author,
+        string? title,
+        string? specialty,
+        string? thesisType,
+        string? departmentHead,
+        string? scientificAdvisor,
+        string? group,
+        int? year)
+    {
+        Debug.Assert(pageNumber > 0);
+
+        void NotEmpty(string? s) => Debug.Assert(s != "");
+        NotEmpty(university);
+        NotEmpty(university);
+        NotEmpty(faculty);
+        NotEmpty(department);
+        NotEmpty(author);
+        NotEmpty(title);
+        NotEmpty(specialty);
+        NotEmpty(thesisType);
+        NotEmpty(departmentHead);
+        NotEmpty(scientificAdvisor);
+        NotEmpty(group);
+
+        PageNumber = pageNumber;
+        University = university;
+        Faculty = faculty;
+        Department = department;
+        Author = author;
+        Title = title;
+        Specialty = specialty;
+        ThesisType = thesisType;
+        DepartmentHead = departmentHead;
+        ScientificAdvisor = scientificAdvisor;
+        Group = group;
+        Year = year;
+    }
 }
 
 public readonly record struct TitlePages()
 {
     public readonly OneForEachEnumMemberArray<WrittenThesisLanguage, ThesisTitlePageData?> Values = new();
-    public readonly ThesisTitlePageData? Get(WrittenThesisLanguage lang) => Values[lang];
+    public ThesisTitlePageData? this[WrittenThesisLanguage lang]
+    {
+        get => Values[lang];
+        set => Values[lang] = value;
+    }
+
+    public void Clear()
+    {
+        Values.Span.Clear();
+    }
+
+    public void CopyFrom(TitlePages other)
+    {
+        other.Values.CopyTo(Values.Span);
+    }
 }
 
 public static class ThesisTitlePageReader
@@ -55,16 +112,26 @@ public static class ThesisTitlePageReader
             var lines = ReadVisualLines(page);
 
             var t = ParseTitlePage(i, lines);
-            result.Values[t.Language] = t.Data;
+            if (!t.HasValue)
+            {
+                continue;
+            }
+
+            result[t.Value.Language] = t.Value.Data;
         }
 
         return result;
     }
 
-    private static (WrittenThesisLanguage Language, ThesisTitlePageData Data) ParseTitlePage(
+    private static (WrittenThesisLanguage Language, ThesisTitlePageData Data)? ParseTitlePage(
         int pageNumber,
         string[] lines)
     {
+        if (!LooksLikeTitlePage(lines))
+        {
+            return null;
+        }
+
         var lang = DetectLanguage(lines);
 
         var university = FirstLineContaining(lines,
@@ -116,19 +183,43 @@ public static class ThesisTitlePageReader
                 : (int?)null;
 
         return (lang, new ThesisTitlePageData(
-            pageNumber,
-            university,
-            faculty,
-            department,
-            author,
-            title,
-            specialty,
-            thesisType,
-            departmentHead,
-            advisor,
-            group,
-            year
+            pageNumber: pageNumber,
+            university: university,
+            faculty: faculty,
+            department: department,
+            author: author,
+            title: title,
+            specialty: specialty,
+            thesisType: thesisType,
+            departmentHead: departmentHead,
+            scientificAdvisor: advisor,
+            group: group,
+            year: year
         ));
+    }
+
+    private static bool LooksLikeTitlePage(string[] lines)
+    {
+        var hasInstitutionMarker = lines.Any(x =>
+            x.Contains("UNIVERSITATEA", StringComparison.OrdinalIgnoreCase)
+            || x.Contains("FACULTATEA", StringComparison.OrdinalIgnoreCase)
+            || x.Contains("DEPARTAMENT", StringComparison.OrdinalIgnoreCase)
+            || x.Contains("УНИВЕРСИТЕТ", StringComparison.OrdinalIgnoreCase)
+            || x.Contains("ФАКУЛЬТЕТ", StringComparison.OrdinalIgnoreCase)
+            || x.Contains("ДЕПАРТАМЕНТ", StringComparison.OrdinalIgnoreCase));
+
+        var hasTitlePageBodyMarker = lines.Any(x =>
+            SpecialtyRegex.IsMatch(x)
+            || x.Contains("Conduc", StringComparison.OrdinalIgnoreCase)
+            || x.Contains("Coordonator", StringComparison.OrdinalIgnoreCase)
+            || x.Contains("Conducător științific", StringComparison.OrdinalIgnoreCase)
+            || x.Contains("Director de departament", StringComparison.OrdinalIgnoreCase)
+            || x.Contains("Șef de departament", StringComparison.OrdinalIgnoreCase)
+            || x.Contains("Научный руководитель", StringComparison.OrdinalIgnoreCase)
+            || x.Contains("руковод", StringComparison.OrdinalIgnoreCase)
+            || x.Contains("Директор департамента", StringComparison.OrdinalIgnoreCase));
+
+        return hasInstitutionMarker && hasTitlePageBodyMarker;
     }
 
     private static string[] ReadVisualLines(Page page)

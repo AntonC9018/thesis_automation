@@ -164,6 +164,10 @@ public sealed class StudentPackageWriter(
         }
 
         var missing = new List<string>();
+        if (student.OriginalTitlePages[WrittenThesisLanguage.Ro] is null)
+        {
+            missing.Add("Romanian title page in original thesis PDF");
+        }
         if (student.Buckets[ScannedThesisDocumentType.TitlePageRo].Count == 0)
         {
             missing.Add("Romanian title page");

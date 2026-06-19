@@ -91,7 +91,7 @@ sealed class Program
         ParseAndMatchThesisPdfs(new(thesisPdfs), students, workbookMatcher, db, summary);
 
         var scannedPdfIds = importService.ImportRecursive(packArgs.ScannedPdfPaths, BasePathTag.ScannedPdf);
-        summary.ScannedPdfsProcessed = scannedPdfIds.Length;
+        summary.ScannedPdfsProcessed = scannedPdfIds.Count;
         foreach (var scannedPdf in scannedPdfIds)
         {
             Console.WriteLine($"Imported scanned PDF: {db.Get(scannedPdf).FullPath}");
@@ -228,7 +228,7 @@ sealed class Program
         foreach (var docId in thesisPdfIds)
         {
             var doc = db.Get(docId);
-            IReadOnlyList<ThesisTitlePageData> titlePages;
+            TitlePages titlePages;
             {
                 using var fileStream = doc.OpenReadStream();
                 titlePages = ThesisTitlePageReader.ReadTitlePages(fileStream);
@@ -237,18 +237,17 @@ sealed class Program
             Console.WriteLine(
                 $"Parsed thesis author names: {doc.FilePath}: {FormatTitlePageAuthors(titlePages)}");
 
-            string AuthorForMatching()
+            var romanianTitlePage = titlePages[WrittenThesisLanguage.Ro];
+            if (romanianTitlePage is null)
             {
+                summary.UnmatchedOrAmbiguousDocuments++;
+                summary.OriginalThesisPdfsMissingRomanianTitlePage++;
+                Console.WriteLine(
+                    $"Student match result: thesis PDF {doc.FilePath}: skipped; Romanian title page was not found.");
+                continue;
             }
-            var authorForWorkbookMatch =
-                titlePages.FirstOrDefault(x =>
-                    x.Language == WrittenThesisLanguage.Ro)
-                    && !string.IsNullOrWhiteSpace(x.Author))?.Author
-                ?? titlePages
-                    .Select(x => x.Author)
-                    .FirstOrDefault(x =>
-                        !string.IsNullOrWhiteSpace(x)
-                        && !NameNormalizer.ContainsCyrillic(x));
+
+            var authorForWorkbookMatch = romanianTitlePage.Author;
 
             if (string.IsNullOrWhiteSpace(authorForWorkbookMatch))
             {
@@ -281,8 +280,7 @@ sealed class Program
             }
 
             student.OriginalThesisPdfId = docId;
-            student.OriginalTitlePages.Clear();
-            student.OriginalTitlePages.AddRange(titlePages);
+            student.OriginalTitlePages.CopyFrom(titlePages);
             student.AddAliasesFromTitlePages(titlePages);
             Console.WriteLine(
                 $"Student match result: thesis PDF {doc.FilePath}: " +
@@ -290,12 +288,24 @@ sealed class Program
                 $"score={match.Score:0.##}");
         }
 
-        static string FormatTitlePageAuthors(IReadOnlyList<ThesisTitlePageData> pages)
+        static string FormatTitlePageAuthors(TitlePages pages)
         {
-            var values = pages
-                .Select(x => $"{x.Language}: author='{x.Author ?? ""}', title='{x.Title ?? ""}'")
-                .ToArray();
-            return values.Length == 0 ? "<none>" : string.Join("; ", values);
+            var values = new List<string>(capacity: 2);
+            Add(WrittenThesisLanguage.Ro);
+            Add(WrittenThesisLanguage.Ru);
+
+            return values.Count == 0 ? "<none>" : string.Join("; ", values);
+
+            void Add(WrittenThesisLanguage language)
+            {
+                var page = pages[language];
+                if (page is null)
+                {
+                    return;
+                }
+
+                values.Add($"{language}: author='{page.Author ?? ""}', title='{page.Title ?? ""}'");
+            }
         }
     }
 
@@ -308,6 +318,7 @@ sealed class Program
         Console.WriteLine($"  packages created: {summary.PackagesCreated}");
         Console.WriteLine($"  skipped packages: {summary.SkippedPackages}");
         Console.WriteLine($"  unmatched/ambiguous documents: {summary.UnmatchedOrAmbiguousDocuments}");
+        Console.WriteLine($"  missing Romanian original title pages: {summary.OriginalThesisPdfsMissingRomanianTitlePage}");
     }
 
     public async Task SplitPdfPagesIntoImages(
@@ -347,6 +358,7 @@ public sealed class PackUpZipsSummary
     public int PackagesCreated;
     public int SkippedPackages;
     public int UnmatchedOrAmbiguousDocuments;
+    public int OriginalThesisPdfsMissingRomanianTitlePage;
 }
 
 sealed class Arguments : IArgumentModel

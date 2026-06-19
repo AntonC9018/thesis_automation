@@ -42,27 +42,30 @@ public sealed class ScannedThesisDocumentsZipState
             {
                 return true;
             }
-            var russianPage = OriginalTitlePages.Get(WrittenThesisLanguage.Ru);
+            var russianPage = OriginalTitlePages[WrittenThesisLanguage.Ru];
             return russianPage != null;
         }
     }
 
-    public void AddAliasesFromTitlePages(IEnumerable<ThesisTitlePageData> titlePages)
+    public void AddAliasesFromTitlePages(TitlePages titlePages)
     {
-        foreach (var page in titlePages)
-        {
-            if (page.Author == null)
-            {
-                continue;
-            }
+        AddAliasFromTitlePage(titlePages[WrittenThesisLanguage.Ro]);
+        AddAliasFromTitlePage(titlePages[WrittenThesisLanguage.Ru]);
+    }
 
-            var target = NameNormalizer.ContainsCyrillic(page.Author)
-                ? CyrillicAliases
-                : LatinAliases;
-            if (!target.Any(x => IgnoreDiacriticsAndCaseComparer.Instance.Equals(x, page.Author)))
-            {
-                target.Add(page.Author);
-            }
+    private void AddAliasFromTitlePage(ThesisTitlePageData? page)
+    {
+        if (page?.Author == null)
+        {
+            return;
+        }
+
+        var target = NameNormalizer.ContainsCyrillic(page.Author)
+            ? CyrillicAliases
+            : LatinAliases;
+        if (!target.Any(x => IgnoreDiacriticsAndCaseComparer.Instance.Equals(x, page.Author)))
+        {
+            target.Add(page.Author);
         }
     }
 
@@ -94,4 +97,3 @@ public sealed class ScannedThesisDocumentsZipState
         return buckets;
     }
 }
-
