@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -10,9 +9,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using ScheduleLib;
 using ScheduleLib.Core.Services;
-using ScheduleLib.Helper;
 using ScheduleLib.Theses.Parsing;
-using SimpleName;
 using ThesisReview;
 using ThesisReview.Common;
 using UglyToad.PdfPig;
@@ -393,10 +390,10 @@ sealed class PackUpZipsArguments : IArgumentModel
     [Option("ThesisPdfPaths")]
     public required List<string> ThesisPdfPaths { get; set; }
 
-    [Option("ScanPaths")]
+    [Option("ScannedPdfPaths")]
     public required List<string> ScannedPdfPaths { get; set; }
 
-    [Option("ScanPaths")]
+    [Option("ScannedPngPaths")]
     public required string ScannedPngsPath { get; set; }
 
     [Option("OutputDir")]
