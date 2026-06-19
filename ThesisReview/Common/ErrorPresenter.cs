@@ -1,6 +1,6 @@
 using Common;
 
-namespace ThesisReview;
+namespace ThesisReview.Common;
 
 public delegate string PresenterFunc(object Error);
 public delegate string PresenterFunc<T>(T Error);
