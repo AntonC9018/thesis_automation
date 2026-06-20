@@ -3,37 +3,40 @@ using ThesisReview;
 
 public readonly record struct LocalStudentId(int Value);
 
-public sealed class StudentPackageCollection
+// TODO: This mixes up two things: the package and the students. These should be separated:
+// LocalStudentCollection + PackageCollection
+// Move properties pertaining to the student (like the aliases) out of the package.
+public sealed class ScannedThesisDocumentsPackageCollection
 {
-    private readonly List<ScannedThesisDocumentsZipState> _students = new();
+    private readonly List<ScannedThesisDocumentsPackage> _packages = new();
 
-    public int Count => _students.Count;
+    public int Count => _packages.Count;
 
-    public ScannedThesisDocumentsZipState this[LocalStudentId id] => _students[id.Value];
+    public ScannedThesisDocumentsPackage this[LocalStudentId id] => _packages[id.Value];
 
-    public LocalStudentId Add(ScannedThesisDocumentsZipState student)
+    public LocalStudentId Add(ScannedThesisDocumentsPackage student)
     {
-        var id = new LocalStudentId(_students.Count);
-        _students.Add(student);
+        var id = new LocalStudentId(_packages.Count);
+        _packages.Add(student);
         return id;
     }
 
-    public IEnumerable<LocalStudentId> Ids
+    public IEnumerable<LocalStudentId> Students
     {
         get
         {
-            for (var i = 0; i < _students.Count; i++)
+            for (var i = 0; i < _packages.Count; i++)
             {
                 yield return new(i);
             }
         }
     }
 
-    public IEnumerable<ScannedThesisDocumentsZipState> Values => _students;
+    public IEnumerable<ScannedThesisDocumentsPackage> Values => _packages;
 
-    public static StudentPackageCollection Create(IEnumerable<Thesis> theses)
+    public static ScannedThesisDocumentsPackageCollection Create(IEnumerable<Thesis> theses)
     {
-        var result = new StudentPackageCollection();
+        var result = new ScannedThesisDocumentsPackageCollection();
         foreach (var thesis in theses)
         {
             result.Add(new(thesis));

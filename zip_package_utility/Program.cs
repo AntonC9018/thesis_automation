@@ -71,8 +71,8 @@ sealed class Program
         var thesesList = await ParseLicentaTheses();
 
 
-        var students = StudentPackageCollection.Create(thesesList.Items);
-        Console.WriteLine($"Parsed thesis workbook: {students.Count} students from {packArgs.ThesisExcelPath}");
+        var packages = ScannedThesisDocumentsPackageCollection.Create(thesesList.Items);
+        Console.WriteLine($"Parsed thesis workbook: {packages.Count} students from {packArgs.ThesisExcelPath}");
 
         var db = scope.ServiceProvider.GetRequiredService<IDocumentDb>();
         var relatedDocuments = scope.ServiceProvider.GetRequiredService<RelatedDocuments>();
@@ -85,8 +85,8 @@ sealed class Program
         {
             Console.WriteLine($"Imported thesis PDF: {db.Get(thesisPdf).FullPath}");
         }
-        var workbookMatcher = StudentNameMatcher.CreateWorkbookMatcher(students);
-        ParseAndMatchThesisPdfs(new(thesisPdfs), students, workbookMatcher, db, summary);
+        var workbookMatcher = StudentNameMatcher.CreateWorkbookMatcher(packages);
+        ParseAndMatchThesisPdfs(new(thesisPdfs), packages, workbookMatcher, db, summary);
 
         var scannedPdfIds = importService.ImportRecursive(packArgs.ScannedPdfPaths, BasePathTag.ScannedPdf);
         summary.ScannedPdfsProcessed = scannedPdfIds.Count;
@@ -129,11 +129,11 @@ sealed class Program
                 $"title='{page.Classification.ThesisTitle ?? ""}'");
         }
 
-        var packageMatcher = StudentNameMatcher.CreatePackageMatcher(students);
+        var packageMatcher = StudentNameMatcher.CreatePackageMatcher(packages);
         var assignmentService = scope.ServiceProvider.GetRequiredService<ClassifiedPageStudentAssignmentService>();
         assignmentService.AssignClassifiedPagesToStudents(
             classifiedPages: classified,
-            students: students,
+            students: packages,
             packageMatcher: packageMatcher,
             summary: summary);
 
@@ -143,12 +143,12 @@ sealed class Program
             clean: false);
         var packageWriter = scope.ServiceProvider.GetRequiredService<StudentPackageWriter>();
         var packageResults = await packageWriter.WritePackages(
-            students: students,
+            students: packages,
             outputBasePathId: packageOutputBasePathId,
             cancellationToken: cancellationToken);
         foreach (var packageResult in packageResults)
         {
-            var student = students[packageResult.StudentId];
+            var student = packages[packageResult.StudentId];
             if (packageResult.SkipReason is not null)
             {
                 summary.SkippedPackages++;
@@ -218,7 +218,7 @@ sealed class Program
 
     private static void ParseAndMatchThesisPdfs(
         DocumentIdsParameter thesisPdfIds,
-        StudentPackageCollection students,
+        ScannedThesisDocumentsPackageCollection students,
         StudentNameMatcher workbookMatcher,
         IDocumentDb db,
         PackUpZipsSummary summary)
