@@ -15,7 +15,7 @@ public static class Registration
         services.AddSingleton<RelatedDocuments>();
         services.AddSingleton<RelatedPaths>();
 
-        services.AddSingleton<DocumentImportService>();
+        services.AddSingleton<DocumentImportHelper>();
         services.AddSingleton<OutputBasePathService>();
         services.AddSingleton<ScannedPdfImageSplitter>();
         services.AddSingleton<ScannedImageDataLookup>();

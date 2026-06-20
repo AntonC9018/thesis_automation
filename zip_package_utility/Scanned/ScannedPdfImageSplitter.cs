@@ -1,3 +1,4 @@
+using Common;
 using DocumentDatabase;
 using ThesisReview.Common;
 
@@ -9,7 +10,7 @@ public sealed class ScannedPdfImageSplitter(
     private const float PdfImagePageScale = 4.27f;
     private readonly object _gate = new();
 
-    public async Task<IReadOnlyList<DocumentId>> SplitToImages(
+    public async Task<List<DocumentId>> SplitToImages(
         DocumentIdsParameter scannedPdfIds,
         BasePathId outputBasePathId,
         CancellationToken cancellationToken)
@@ -61,9 +62,8 @@ public sealed class ScannedPdfImageSplitter(
                 scale: PdfImagePageScale);
         });
 
-        return imageIds
-            .OrderBy(x => x.Value)
-            .ToArray();
+        imageIds.SortBy(x => x.Value);
+        return imageIds;
     }
 
     private readonly record struct SourcePdfToSplit(

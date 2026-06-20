@@ -3,18 +3,24 @@ using ThesisReview.Common;
 
 namespace ThesisReview;
 
+public readonly record struct ClassifiedPageInfo(
+    DocumentId ImageId,
+    ExtractedThesisDocumentInfo Classification);
+
+public readonly record struct AmbiguousDocumentError(
+    string SourceText,
+    DocumentId FileId,
+    ()[] Reasons);
+
 public sealed class ClassifiedPageStudentAssignmentService(
     RelatedDocuments relatedDocuments,
-    DocumentThesisLookup documentThesisLookup,
-    IDocumentDb db)
+    DocumentThesisLookup documentThesisLookup)
 {
     public void AssignClassifiedPagesToTheses(
+        TaskExecutionContext context,
         IReadOnlyList<ClassifiedPageInfo> classifiedPages,
-        LocalStudentCollection students,
-        LocalThesisCollection theses,
         ThesisDocumentAssignments assignments,
-        StudentNameMatcher packageMatcher,
-        PackUpZipsSummary summary)
+        StudentNameMatcher packageMatcher)
     {
         foreach (var group in classifiedPages.GroupBy(x => relatedDocuments.GroupKey(x.ImageId)))
         {
@@ -23,7 +29,7 @@ public sealed class ClassifiedPageStudentAssignmentService(
                 .ToArray();
             var sourcePdf = relatedDocuments.FindScannedSourcePdf(pages[0].ImageId);
             var sourceText = sourcePdf.TryGetValue(out var sourcePdfId)
-                ? db.Get(sourcePdfId).FilePath.Value
+                ? context.Documents.Get(sourcePdfId).FilePath.Value
                 : "<unknown scanned PDF>";
             var pageMatches = pages
                 .Select(x => new PageStudentMatch(
@@ -38,14 +44,26 @@ public sealed class ClassifiedPageStudentAssignmentService(
 
             if (matchedStudentIds.Length == 0)
             {
-                summary.UnmatchedOrAmbiguousDocuments++;
+                context.Errors.Add(new AmbiguousDocumentError());
+                // Console.WriteLine(
+                //     $"Student match result: scanned PDF {sourceText}: skipped; " +
+                //     (reasons.Length == 0 ? "no OCR student name was found" : string.Join("; ", reasons)));
                 var reasons = pageMatches
-                    .Where(x => !x.Match.HasValue && !string.IsNullOrWhiteSpace(x.Page.Classification.StudentName))
-                    .Select(x => $"'{x.Page.Classification.StudentName}': {x.Match.Reason}")
+                    .Where(x =>
+                    {
+                        if (x.Match.HasValue)
+                        {
+                            return false;
+                        }
+                        var studentName = x.Page.Classification.StudentName;
+                        if (studentName != null)
+                        {
+                            return false;
+                        }
+                        return true;
+                    })
+                    .Select(x => (x.Page.Classification.StudentName, x.Match.Reason))
                     .ToArray();
-                Console.WriteLine(
-                    $"Student match result: scanned PDF {sourceText}: skipped; " +
-                    (reasons.Length == 0 ? "no OCR student name was found" : string.Join("; ", reasons)));
                 continue;
             }
 

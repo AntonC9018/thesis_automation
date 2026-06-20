@@ -1,12 +1,16 @@
+using System.Collections.Concurrent;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Text.Unicode;
 using CommandDotNet;
+using CommandDotNet.IoC.MicrosoftDependencyInjection;
+using Common;
 using DocumentDatabase;
 using FmiWebsiteInterop.Api;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 using ScheduleLib;
 using ScheduleLib.Core.Services;
 using ScheduleLib.Helper.Parsing;
@@ -15,14 +19,63 @@ using ScheduleLib.Theses.Parsing;
 using ThesisReview;
 using ThesisReview.Common;
 
-sealed class Program
+using var sp = CliApp.CreateServiceProvider(services =>
 {
-    public static int Main(string[] args)
+    services.AddSingleton<>();
+    services.AddSingleton<GlobalSettingsOverrides>();
+    services.ConfigureOptions<ApplyGlobalSettingsOverrides>();
+    services.AddAmbient<BaseExecutionContext>(ServiceLifetime.Scoped);
+    services.AddAmbient<TaskExecutionContext>(ServiceLifetime.Scoped);
+});
+
+await using var scope = sp.CreateAsyncScope();
+var builder = new AppRunner<Program>();
+var runner = builder.UseMicrosoftDependencyInjection(sp);
+return await runner.RunAsync();
+
+// Parsed from CLI
+sealed class GlobalSettingsArgs : IArgumentModel
+{
+    [Option("TessData")]
+    public string? TesseractDataPath { get; set; }
+}
+
+// Copied to this in interceptor
+sealed class GlobalSettingsOverrides
+{
+    public string? TesseractDataPath { get; set; }
+}
+
+// Run when settings are resolved, after the interceptor runs, and applies the configuration.
+// For now, just do this.
+// If we want to accept overrides per command, this is going to be way more complicated.
+sealed class ApplyGlobalSettingsOverrides(GlobalSettingsOverrides _values) 
+    : IConfigureOptions<ScannedThesisDocumentsRecognizerSettings>
+{
+    public void Configure(ScannedThesisDocumentsRecognizerSettings options)
     {
-        return new AppRunner<Program>().Run(args);
+        if (_values.TesseractDataPath != null)
+        {
+            options.TesseractTrainedModelsDataPath = _values.TesseractDataPath;
+        }
+    }
+}
+
+sealed class CliApp(
+    GlobalSettingsOverrides settings,
+    Ambient<BaseExecutionContext> ec1,
+    Ambient<TaskExecutionContext> ec2)
+{
+    public async Task<int> Interceptor(
+        InterceptorExecutionDelegate next,
+        GlobalSettingsArgs args)
+    {
+        settings.TesseractDataPath = args.TesseractDataPath;
+        await next();
     }
 
-    private static ServiceProvider CreateServiceProvider(Action<IServiceCollection>? configure = null)
+    internal static ServiceProvider CreateServiceProvider(
+        Action<IServiceCollection>? configure = null)
     {
         var cbuilder = new ConfigurationBuilder();
         cbuilder.SetBasePath(AppContext.BaseDirectory);
@@ -39,73 +92,83 @@ sealed class Program
         ThesisListParser.Register(services);
         services.AddKeyedSingleton<INameRemapper, DoNothingNameRemapper>(NameMappingKeys.Teacher);
         services.AddKeyedSingleton<INameRemapper, StudentNameRemapper>(NameMappingKeys.Student);
+
+        services
+            .AddOptions<ErrorSettings>()
+            .Configure(opts =>
+            {
+                opts.NonCritical.Add(typeof(AmbiguousDocumentError));
+            });
         
         configure?.Invoke(services);
         var sp = services.BuildServiceProvider(validateScopes: true);
         return sp;
     }
 
+    private static BaseExecutionContext CreateExecutionContext(
+        IServiceProvider sp,
+        CancellationToken cancellationToken)
+    {
+        var history = ActivatorUtilities.CreateInstance<ExecutionEventsHistory>(sp, []);
+        var errorSink = new ErrorSink();
+        var errorAdder = sp.GetRequiredService<ErrorAdder>();
+        return new()
+        {
+            CancellationToken = cancellationToken,
+            Errors = new()
+            {
+                Adder = errorAdder,
+                UnderlyingErrorSink = errorSink,
+            },
+            Events = new()
+            {
+                Adder = history,
+                History = history,
+            },
+        };
+    }
+
+    private static async ValueTask<TaskExecutionContext> CreateTaskExecutionContext(
+        BaseExecutionContext context,
+        IServiceProvider sp,
+        string thesisExcelPath)
+    {
+        var thesesList = await ParseLicentaTheses();
+        var workbook = ThesisWorkbookDomain.Create(thesesList.Items);
+        context.Events.Add(
+            KnownExecutionEvents.ParsedThesisWorkbook,
+            thesisExcelPath);
+
+        return new()
+        {
+            Base = context,
+            Documents = sp.GetRequiredService<UniquePathDocumentDb>(),
+            Uni = workbook,
+            ServiceProvider = sp,
+        };
+
+        async Task<ThesisList> ParseLicentaTheses()
+        {
+            var thesisFileParser = sp.GetRequiredService<ThesisListParser>();
+            await using var thesisFile = new FileStream(
+                thesisExcelPath, 
+                FileMode.Open,
+                FileAccess.Read,
+                FileShare.ReadWrite);
+            var thesesList = thesisFileParser.Parse(thesisFile, ThesisType.Licenta);
+            return thesesList;
+        }
+    }
+
     public async Task PackUpZips(
+        TaskExecutionContext context,
         PackUpZipsArguments packArgs,
         CancellationToken cancellationToken)
     {
-        await using var sp = CreateServiceProvider(services =>
-        {
-            services.Configure<ScannedThesisDocumentsRecognizerSettings>(opts =>
-            {
-                if (packArgs.TesseractDataPath != null)
-                {
-                    opts.TesseractTrainedModelsDataPath = packArgs.TesseractDataPath;
-                }
-            });
-        });
-        await using var scope = sp.CreateAsyncScope();
-        var summary = new PackUpZipsSummary();
-        using var runTempDir = TempDirectory.Create(
-            Path.Combine(
-                Path.GetTempPath(),
-                "zip_package_utility",
-                $"{DateTime.UtcNow:yyyyMMddHHmmss}-{Guid.NewGuid():N}"));
+        var import = await Import(context);
+        var splitImageIds = await SplitImages(context);
 
-        Console.WriteLine($"Run temp directory: {runTempDir}");
-
-        var db = scope.ServiceProvider.GetRequiredService<IDocumentDb>();
-        var relatedDocuments = scope.ServiceProvider.GetRequiredService<RelatedDocuments>();
-        var importService = scope.ServiceProvider.GetRequiredService<DocumentImportService>();
-        var outputBasePathService = scope.ServiceProvider.GetRequiredService<OutputBasePathService>();
-        var splitter = scope.ServiceProvider.GetRequiredService<ScannedPdfImageSplitter>();
-        var documentThesisLookup = scope.ServiceProvider.GetRequiredService<DocumentThesisLookup>();
-
-        var thesisPdfs = importService.ImportRecursive(packArgs.ThesisPdfPaths, BasePathTag.ThesisPdf);
-        foreach (var thesisPdf in thesisPdfs)
-        {
-            Console.WriteLine($"Imported thesis PDF: {db.Get(thesisPdf).FullPath}");
-        }
-
-        var scannedPdfIds = importService.ImportRecursive(packArgs.ScannedPdfPaths, BasePathTag.ScannedPdf);
-        summary.ScannedPdfsProcessed = scannedPdfIds.Count;
-        foreach (var scannedPdf in scannedPdfIds)
-        {
-            Console.WriteLine($"Imported scanned PDF: {db.Get(scannedPdf).FullPath}");
-        }
-
-        var thesesList = await ParseLicentaTheses();
-        var workbook = ThesisWorkbookDomain.Create(thesesList.Items);
-        Console.WriteLine(
-            $"Parsed thesis workbook: {workbook.Students.Count} students, " +
-            $"{workbook.Theses.Count} theses from {packArgs.ThesisExcelPath}");
-
-        var scannedPngBasePathId = outputBasePathService.EnsureOutputBasePath(
-            packArgs.ScannedPngsPath,
-            tag: BasePathTag.ScannedPng,
-            clean: false);
-        var splitImageIds = await splitter.SplitToImages(
-            scannedPdfIds: new(scannedPdfIds),
-            outputBasePathId: scannedPngBasePathId,
-            cancellationToken: cancellationToken);
-        summary.GeneratedImages = splitImageIds.Count;
-
-        var classifier = scope.ServiceProvider.GetRequiredService<ScannedThesisDocumentClassifier>();
+        var classifier = context.ServiceProvider.GetRequiredService<ScannedThesisDocumentClassifier>();
         var classified = (await classifier.Classify(
                 new(splitImageIds),
                 cancellationToken))
@@ -132,26 +195,27 @@ sealed class Program
         var classifiedThesisPdfs = ClassifyThesisPdfs(new(thesisPdfs), db);
         var assignments = new ThesisDocumentAssignments();
         var workbookMatcher = StudentNameMatcher.CreateWorkbookMatcher(workbook.Students);
-        var studentNameRemapper = scope.ServiceProvider.GetRequiredKeyedService<INameRemapper>(NameMappingKeys.Student);
-        ReconcileStudentNamesAndAssignThesisDocuments(
-            classifiedThesisPdfs: classifiedThesisPdfs,
-            workbook: workbook,
-            assignments: assignments,
-            workbookMatcher: workbookMatcher,
-            studentNameRemapper: studentNameRemapper,
-            documentThesisLookup: documentThesisLookup,
-            db: db,
-            summary: summary);
+        {
+            var studentNameRemapper = scope.ServiceProvider.GetRequiredKeyedService<INameRemapper>(NameMappingKeys.Student);
+            var documentThesisLookup = scope.ServiceProvider.GetRequiredService<DocumentThesisLookup>();
+            ReconcileStudentNamesAndAssignThesisDocuments(
+                classifiedThesisPdfs: classifiedThesisPdfs,
+                workbook: workbook,
+                assignments: assignments,
+                workbookMatcher: workbookMatcher,
+                studentNameRemapper: studentNameRemapper,
+                documentThesisLookup: documentThesisLookup,
+                db: db,
+                summary: summary);
+        }
 
         var packageMatcher = StudentNameMatcher.CreatePackageMatcher(workbook.Students);
         var assignmentService = scope.ServiceProvider.GetRequiredService<ClassifiedPageStudentAssignmentService>();
         assignmentService.AssignClassifiedPagesToTheses(
+            context,
             classifiedPages: classified,
-            students: workbook.Students,
-            theses: workbook.Theses,
             assignments: assignments,
-            packageMatcher: packageMatcher,
-            summary: summary);
+            packageMatcher: packageMatcher);
 
         var packages = PackageCollection.Create(assignments);
         var packageOutputBasePathId = outputBasePathService.EnsureOutputBasePath(
@@ -184,16 +248,35 @@ sealed class Program
         PrintSummary(summary);
         return;
 
-        async Task<ThesisList> ParseLicentaTheses()
+        async Task<(
+                ThesisWorkbookDomain Theses,
+                List<DocumentId> ThesesPdfs,
+                List<DocumentId> ScannedPdfIds,
+                BasePathId ScannedImagesOutput)> Import(TaskExecutionContext context)
         {
-            var thesisFileParser = scope.ServiceProvider.GetRequiredService<ThesisListParser>();
-            await using var thesisFile = new FileStream(
-                packArgs.ThesisExcelPath, 
-                FileMode.Open,
-                FileAccess.Read,
-                FileShare.ReadWrite);
-            var thesesList = thesisFileParser.Parse(thesisFile, ThesisType.Licenta);
-            return thesesList;
+            var thesisPdfs = context.ImportRecursive(packArgs.ThesisPdfPaths, BasePathTag.ThesisPdf);
+            var scannedPdfIds = context.ImportRecursive(packArgs.ScannedPdfPaths, BasePathTag.ScannedPdf);
+
+            var outputBasePathService = scope.ServiceProvider.GetRequiredService<OutputBasePathService>();
+            var scannedPngBasePathId = outputBasePathService.EnsureOutputBasePath(
+                packArgs.ScannedPngsPath,
+                tag: BasePathTag.ScannedPng,
+                clean: false);
+            return (workbook,
+                    thesisPdfs,
+                    scannedPdfIds,
+                    scannedPngBasePathId);
+
+        }
+
+        async Task<List<DocumentId>> SplitImages(TaskExecutionContext context)
+        {
+            var splitter = context.ServiceProvider.GetRequiredService<ScannedPdfImageSplitter>();
+            var splitImageIds = await splitter.SplitToImages(
+                scannedPdfIds: new(import.ScannedPdfIds),
+                outputBasePathId: import.ScannedImagesOutput,
+                cancellationToken: cancellationToken);
+            return splitImageIds;
         }
     }
 
@@ -214,7 +297,7 @@ sealed class Program
         await using var scope = sp.CreateAsyncScope();
 
         var db = scope.ServiceProvider.GetRequiredService<IDocumentDb>();
-        var importService = scope.ServiceProvider.GetRequiredService<DocumentImportService>();
+        var importService = scope.ServiceProvider.GetRequiredService<DocumentImportHelper>();
         var ids = importService.ImportScannedPngDirectory(Path.GetFullPath(args.ScannedImagesPath));
 
         var classifier = scope.ServiceProvider.GetRequiredService<ScannedThesisDocumentClassifier>();
@@ -266,9 +349,7 @@ sealed class Program
         ThesisDocumentAssignments assignments,
         StudentNameMatcher workbookMatcher,
         INameRemapper studentNameRemapper,
-        DocumentThesisLookup documentThesisLookup,
-        IDocumentDb db,
-        PackUpZipsSummary summary)
+        DocumentThesisLookup documentThesisLookup)
     {
         foreach (var classifiedThesisPdf in classifiedThesisPdfs)
         {
@@ -408,7 +489,7 @@ sealed class Program
     {
         await using var sp = CreateServiceProvider();
         await using var scope = sp.CreateAsyncScope();
-        var importService = scope.ServiceProvider.GetRequiredService<DocumentImportService>();
+        var importService = scope.ServiceProvider.GetRequiredService<DocumentImportHelper>();
         var outputBasePathService = scope.ServiceProvider.GetRequiredService<OutputBasePathService>();
         var splitter = scope.ServiceProvider.GetRequiredService<ScannedPdfImageSplitter>();
 
@@ -425,21 +506,6 @@ sealed class Program
             outputBasePathId: outputDirId,
             cancellationToken: cancellationToken);
     }
-}
-
-public readonly record struct ClassifiedPageInfo(
-    DocumentId ImageId,
-    ExtractedThesisDocumentInfo Classification);
-
-public sealed class PackUpZipsSummary
-{
-    public int ScannedPdfsProcessed;
-    public int GeneratedImages;
-    public readonly HashSet<LocalStudentId> MatchedStudentIndices = [];
-    public int PackagesCreated;
-    public int SkippedPackages;
-    public int UnmatchedOrAmbiguousDocuments;
-    public int OriginalThesisPdfsMissingRomanianTitlePage;
 }
 
 sealed class Arguments : IArgumentModel
@@ -464,9 +530,6 @@ sealed class ClassifyDocumentsArguments : IArgumentModel
 {
     [Option("ScannedImagesPath")]
     public required string ScannedImagesPath { get; set; }
-
-    [Option("TessData")]
-    public string? TesseractDataPath { get; set; }
 }
 
 sealed class PackUpZipsArguments : IArgumentModel
@@ -485,24 +548,6 @@ sealed class PackUpZipsArguments : IArgumentModel
 
     [Option("ThesisExcelPath")]
     public required string ThesisExcelPath { get; set; }
-
-    [Option("TessData")]
-    public string? TesseractDataPath { get; set; }
-}
-
-public readonly record struct TempDirectory(string Path) : IDisposable
-{
-    public override string ToString() => Path;
-    public static implicit operator string(TempDirectory self) => self.Path;
-    public static TempDirectory Create(string path)
-    {
-        Directory.CreateDirectory(path);
-        return new(path);
-    }
-    public void Dispose()
-    {
-        Directory.Delete(Path);
-    }
 }
 
 public sealed class StudentNameRemapper : INameRemapper
@@ -522,4 +567,18 @@ public sealed class StudentNameRemapper : INameRemapper
         }
         return name;
     }
+}
+
+public static class KnownExecutionEvents
+{
+    public static ExecutionEventKey<DocumentId> ScannedPdfProcessed => new("ScannedPdfProcessed");
+    public static ExecutionEventKey<(DocumentId Source, DocumentId Image)> ImageGenerated => new("ImageGenerated");
+    public static ExecutionEventKey<(LocalStudentId Source, DocumentId Image)> StudentMatched => new("StudentMatched");
+    public static ExecutionEventKey<DocumentId> PackageCreated => new("PackageCreated");
+    public static ExecutionEventKey<DocumentId> PackageSkipped => new("PackageSkipped");
+    public static ExecutionEventKey<string> ParsedThesisWorkbook => new("ParsedThesisWorkbook");
+}
+
+public enum UnmatchedDocumentReason
+{
 }

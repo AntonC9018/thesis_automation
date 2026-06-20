@@ -1295,8 +1295,7 @@ public readonly record struct ClassifiedThesisDocumentImage(
 
 public sealed class ScannedThesisDocumentClassifier(
     LimitedPool<ScannedThesisDocumentsRecognizer> pool,
-    RelatedDocuments relatedDocuments,
-    ScannedImageDataLookup imageDataLookup)
+    RelatedDocuments relatedDocuments)
 {
     public IDocumentDb db => relatedDocuments.Source;
 
@@ -1315,53 +1314,52 @@ public sealed class ScannedThesisDocumentClassifier(
 
         var withInferredStudent = results
             .GroupBy(x => relatedDocuments.GroupKey(x.Id))
-            .SelectMany(InferDeclarationStudents)
+            .SelectMany(x => InferDeclarationStudents(x.ToArray()))
             .OrderBy(x => x.Id.Value)
             .ToArray();
-        foreach (var image in withInferredStudent)
-        {
-            imageDataLookup.Set(image);
-        }
 
         return withInferredStudent;
     }
 
     private static IEnumerable<ClassifiedThesisDocumentImage> InferDeclarationStudents(
-            IEnumerable<ClassifiedThesisDocumentImage> input)
+        IEnumerable<ClassifiedThesisDocumentImage> items)
     {
-        var items = input.ToArray();
         // Declarations are always Romanian. If OCR missed the declaration name,
         // infer it only from the Romanian title page in the same related group.
         var romanianTitlePageNames = items
             .Select(x => x.Classification)
-            .Where(x =>
-                x.Type == ThesisDocumentType.TitlePage
-                && x.DocumentLanguage == DocumentLanguage.Ro
-                && x.StudentName != null)
-            .Select(x => x.StudentName!)
-            .Distinct(StringComparer.Ordinal)
-            .ToArray();
-        var inferredDeclarationName = romanianTitlePageNames.Length == 1
-            ? romanianTitlePageNames[0]
-            : null;
-
-        foreach (var (file, info) in items)
-        {
-            var result = info;
-            if (info.Type == ThesisDocumentType.Declaration
-                && info.StudentName is null
-                && inferredDeclarationName is not null)
+            .Where(x => x is 
             {
-                result = new()
-                {
-                    Type = info.Type,
-                    DocumentLanguage = info.DocumentLanguage,
-                    StudentName = inferredDeclarationName,
-                    ThesisTitle = info.ThesisTitle,
-                    Orientation = info.Orientation,
-                };
-            }
-            yield return new ClassifiedThesisDocumentImage(file, result);
+                Type: ThesisDocumentType.TitlePage,
+                DocumentLanguage: DocumentLanguage.Ro,
+                StudentName: { },
+            })
+            .Select(x => x.StudentName)
+            .Distinct(StringComparer.Ordinal);
+        var inferredDeclarationName = romanianTitlePageNames.FirstOrDefault();
+        if (inferredDeclarationName is null)
+        {
+            return items;
         }
+
+        return items.Select(x =>
+        {
+            var info = x.Classification;
+            if (info.Type != ThesisDocumentType.Declaration)
+            {
+                return x;
+            }
+            if (info.StudentName != null)
+            {
+                return x;
+            }
+            return x with
+            {
+                Classification = info with
+                {
+                    StudentName = inferredDeclarationName,
+                },
+            };
+        });
     }
 }
