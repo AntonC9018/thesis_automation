@@ -47,7 +47,7 @@ public sealed class StudentNameMatcher
         _aliases = aliases;
     }
 
-    public static StudentNameMatcher CreateWorkbookMatcher(StudentPackageCollection students)
+    public static StudentNameMatcher CreateWorkbookMatcher(LocalStudentCollection students)
     {
         var aliases = new List<StudentNameAlias>();
         foreach (var studentId in students.Ids)
@@ -56,14 +56,14 @@ public sealed class StudentNameMatcher
             AddAlias(
                 aliases: aliases,
                 studentId: studentId,
-                displayName: student.StudentDisplayName,
+                displayName: student.DisplayName,
                 isWorkbookName: true);
         }
 
         return new(aliases);
     }
 
-    public static StudentNameMatcher CreatePackageMatcher(StudentPackageCollection students)
+    public static StudentNameMatcher CreatePackageMatcher(LocalStudentCollection students)
     {
         var aliases = new List<StudentNameAlias>();
         foreach (var studentId in students.Ids)
@@ -72,7 +72,7 @@ public sealed class StudentNameMatcher
             AddAlias(
                 aliases: aliases,
                 studentId: studentId,
-                displayName: student.StudentDisplayName,
+                displayName: student.DisplayName,
                 isWorkbookName: true);
             foreach (var alias in student.LatinAliases)
             {

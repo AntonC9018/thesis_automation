@@ -9,10 +9,11 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using ScheduleLib;
 using ScheduleLib.Core.Services;
+using ScheduleLib.Helper.Parsing;
+using ScheduleLib.Parsing;
 using ScheduleLib.Theses.Parsing;
 using ThesisReview;
 using ThesisReview.Common;
-using UglyToad.PdfPig;
 
 sealed class Program
 {
@@ -68,25 +69,18 @@ sealed class Program
 
         Console.WriteLine($"Run temp directory: {runTempDir}");
 
-        var thesesList = await ParseLicentaTheses();
-
-
-        var packages = ScannedThesisDocumentsPackageCollection.Create(thesesList.Items);
-        Console.WriteLine($"Parsed thesis workbook: {packages.Count} students from {packArgs.ThesisExcelPath}");
-
         var db = scope.ServiceProvider.GetRequiredService<IDocumentDb>();
         var relatedDocuments = scope.ServiceProvider.GetRequiredService<RelatedDocuments>();
         var importService = scope.ServiceProvider.GetRequiredService<DocumentImportService>();
         var outputBasePathService = scope.ServiceProvider.GetRequiredService<OutputBasePathService>();
         var splitter = scope.ServiceProvider.GetRequiredService<ScannedPdfImageSplitter>();
+        var documentThesisLookup = scope.ServiceProvider.GetRequiredService<DocumentThesisLookup>();
 
         var thesisPdfs = importService.ImportRecursive(packArgs.ThesisPdfPaths, BasePathTag.ThesisPdf);
         foreach (var thesisPdf in thesisPdfs)
         {
             Console.WriteLine($"Imported thesis PDF: {db.Get(thesisPdf).FullPath}");
         }
-        var workbookMatcher = StudentNameMatcher.CreateWorkbookMatcher(packages);
-        ParseAndMatchThesisPdfs(new(thesisPdfs), packages, workbookMatcher, db, summary);
 
         var scannedPdfIds = importService.ImportRecursive(packArgs.ScannedPdfPaths, BasePathTag.ScannedPdf);
         summary.ScannedPdfsProcessed = scannedPdfIds.Count;
@@ -94,6 +88,12 @@ sealed class Program
         {
             Console.WriteLine($"Imported scanned PDF: {db.Get(scannedPdf).FullPath}");
         }
+
+        var thesesList = await ParseLicentaTheses();
+        var workbook = ThesisWorkbookDomain.Create(thesesList.Items);
+        Console.WriteLine(
+            $"Parsed thesis workbook: {workbook.Students.Count} students, " +
+            $"{workbook.Theses.Count} theses from {packArgs.ThesisExcelPath}");
 
         var scannedPngBasePathId = outputBasePathService.EnsureOutputBasePath(
             packArgs.ScannedPngsPath,
@@ -129,31 +129,51 @@ sealed class Program
                 $"title='{page.Classification.ThesisTitle ?? ""}'");
         }
 
-        var packageMatcher = StudentNameMatcher.CreatePackageMatcher(packages);
+        var classifiedThesisPdfs = ClassifyThesisPdfs(new(thesisPdfs), db);
+        var assignments = new ThesisDocumentAssignments();
+        var workbookMatcher = StudentNameMatcher.CreateWorkbookMatcher(workbook.Students);
+        var studentNameRemapper = scope.ServiceProvider.GetRequiredKeyedService<INameRemapper>(NameMappingKeys.Student);
+        ReconcileStudentNamesAndAssignThesisDocuments(
+            classifiedThesisPdfs: classifiedThesisPdfs,
+            workbook: workbook,
+            assignments: assignments,
+            workbookMatcher: workbookMatcher,
+            studentNameRemapper: studentNameRemapper,
+            documentThesisLookup: documentThesisLookup,
+            db: db,
+            summary: summary);
+
+        var packageMatcher = StudentNameMatcher.CreatePackageMatcher(workbook.Students);
         var assignmentService = scope.ServiceProvider.GetRequiredService<ClassifiedPageStudentAssignmentService>();
-        assignmentService.AssignClassifiedPagesToStudents(
+        assignmentService.AssignClassifiedPagesToTheses(
             classifiedPages: classified,
-            students: packages,
+            students: workbook.Students,
+            theses: workbook.Theses,
+            assignments: assignments,
             packageMatcher: packageMatcher,
             summary: summary);
 
+        var packages = PackageCollection.Create(assignments);
         var packageOutputBasePathId = outputBasePathService.EnsureOutputBasePath(
             path: packArgs.OutputDir,
             tag: BasePathTag.ZipPackage,
             clean: false);
-        var packageWriter = scope.ServiceProvider.GetRequiredService<StudentPackageWriter>();
+        var packageWriter = scope.ServiceProvider.GetRequiredService<PackageWriter>();
         var packageResults = await packageWriter.WritePackages(
-            students: packages,
+            workbook: workbook,
+            packages: packages,
             outputBasePathId: packageOutputBasePathId,
             cancellationToken: cancellationToken);
         foreach (var packageResult in packageResults)
         {
-            var student = packages[packageResult.StudentId];
+            var package = packages[packageResult.PackageId];
+            var thesis = workbook.Theses[package.ThesisId];
+            var student = workbook.Students[thesis.StudentId];
             if (packageResult.SkipReason is not null)
             {
                 summary.SkippedPackages++;
                 Console.WriteLine(
-                    $"Package skipped: '{student.StudentDisplayName}': {packageResult.SkipReason}");
+                    $"Package skipped: '{student.DisplayName}': {packageResult.SkipReason}");
                 continue;
             }
 
@@ -216,13 +236,11 @@ sealed class Program
         Console.WriteLine(serialized);
     }
 
-    private static void ParseAndMatchThesisPdfs(
+    private static IReadOnlyList<ClassifiedThesisPdfInfo> ClassifyThesisPdfs(
         DocumentIdsParameter thesisPdfIds,
-        ScannedThesisDocumentsPackageCollection students,
-        StudentNameMatcher workbookMatcher,
-        IDocumentDb db,
-        PackUpZipsSummary summary)
+        IDocumentDb db)
     {
+        var result = new List<ClassifiedThesisPdfInfo>();
         foreach (var docId in thesisPdfIds)
         {
             var doc = db.Get(docId);
@@ -234,8 +252,28 @@ sealed class Program
 
             Console.WriteLine(
                 $"Parsed thesis author names: {doc.FilePath}: {FormatTitlePageAuthors(titlePages)}");
+            result.Add(new(
+                DocumentId: docId,
+                TitlePages: titlePages));
+        }
 
-            var romanianTitlePage = titlePages[WrittenThesisLanguage.Ro];
+        return result;
+    }
+
+    private static void ReconcileStudentNamesAndAssignThesisDocuments(
+        IReadOnlyList<ClassifiedThesisPdfInfo> classifiedThesisPdfs,
+        ThesisWorkbookDomain workbook,
+        ThesisDocumentAssignments assignments,
+        StudentNameMatcher workbookMatcher,
+        INameRemapper studentNameRemapper,
+        DocumentThesisLookup documentThesisLookup,
+        IDocumentDb db,
+        PackUpZipsSummary summary)
+    {
+        foreach (var classifiedThesisPdf in classifiedThesisPdfs)
+        {
+            var doc = db.Get(classifiedThesisPdf.DocumentId);
+            var romanianTitlePage = classifiedThesisPdf.TitlePages[WrittenThesisLanguage.Ro];
             if (romanianTitlePage is null)
             {
                 summary.UnmatchedOrAmbiguousDocuments++;
@@ -246,7 +284,6 @@ sealed class Program
             }
 
             var authorForWorkbookMatch = romanianTitlePage.Author;
-
             if (string.IsNullOrWhiteSpace(authorForWorkbookMatch))
             {
                 summary.UnmatchedOrAmbiguousDocuments++;
@@ -255,8 +292,11 @@ sealed class Program
                 continue;
             }
 
-            var match = workbookMatcher.Match(
+            var reconciledAuthorForWorkbookMatch = ReconcileStudentNameForMatch(
                 rawName: authorForWorkbookMatch,
+                studentNameRemapper: studentNameRemapper);
+            var match = workbookMatcher.Match(
+                rawName: reconciledAuthorForWorkbookMatch,
                 scope: NameMatchScope.WorkbookLatin);
             if (!match.HasValue)
             {
@@ -266,44 +306,87 @@ sealed class Program
                 continue;
             }
 
-            var student = students[match.StudentId];
-            if (student.OriginalThesisPdfId.TryGetValue(out var existingPdfId)
-                && existingPdfId != docId)
+            if (!workbook.Theses.TryGetSingleByStudent(match.StudentId, out var thesisId))
+            {
+                summary.UnmatchedOrAmbiguousDocuments++;
+                var thesisCount = workbook.Theses.FindByStudent(match.StudentId).Count;
+                Console.WriteLine(
+                    $"Student match result: thesis PDF {doc.FilePath}: skipped; " +
+                    $"matched student has {thesisCount} theses.");
+                continue;
+            }
+
+            var student = workbook.Students[match.StudentId];
+            if (assignments.TryGetOriginalThesisPdf(thesisId, out var existing)
+                && existing.DocumentId != classifiedThesisPdf.DocumentId)
             {
                 summary.UnmatchedOrAmbiguousDocuments++;
                 Console.WriteLine(
                     $"Student match result: thesis PDF {doc.FilePath}: skipped; " +
-                    $"student '{student.StudentDisplayName}' already has thesis PDF {db.Get(existingPdfId).FilePath}.");
+                    $"thesis for student '{student.DisplayName}' already has thesis PDF {db.Get(existing.DocumentId).FilePath}.");
                 continue;
             }
 
-            student.OriginalThesisPdfId = docId;
-            student.OriginalTitlePages.CopyFrom(titlePages);
-            student.AddAliasesFromTitlePages(titlePages);
+            assignments.AssignOriginalThesisPdf(
+                thesisId: thesisId,
+                info: classifiedThesisPdf);
+            documentThesisLookup.Set(
+                documentId: classifiedThesisPdf.DocumentId,
+                thesisId: thesisId);
+            student.AddAliasesFromTitlePages(classifiedThesisPdf.TitlePages);
             Console.WriteLine(
                 $"Student match result: thesis PDF {doc.FilePath}: " +
-                $"matched '{authorForWorkbookMatch}' -> '{student.StudentDisplayName}' " +
+                $"matched '{FormatMatchedAuthor(authorForWorkbookMatch, reconciledAuthorForWorkbookMatch)}' -> '{student.DisplayName}' " +
                 $"score={match.Score:0.##}");
         }
+    }
 
-        static string FormatTitlePageAuthors(TitlePages pages)
+    private static string ReconcileStudentNameForMatch(
+        string rawName,
+        INameRemapper studentNameRemapper)
+    {
+        var parser = new Parser(rawName);
+        var parsedName = NameHelper.TryParseName(ref parser);
+        if (parsedName is null)
         {
-            var values = new List<string>(capacity: 2);
-            Add(WrittenThesisLanguage.Ro);
-            Add(WrittenThesisLanguage.Ru);
+            return rawName;
+        }
 
-            return values.Count == 0 ? "<none>" : string.Join("; ", values);
+        parser.SkipWhitespace();
+        if (!parser.IsEmpty)
+        {
+            return rawName;
+        }
 
-            void Add(WrittenThesisLanguage language)
+        return studentNameRemapper.RemapName(parsedName).ToString();
+    }
+
+    private static string FormatMatchedAuthor(
+        string author,
+        string reconciledAuthor)
+    {
+        return author == reconciledAuthor
+            ? author
+            : $"{author} -> {reconciledAuthor}";
+    }
+
+    private static string FormatTitlePageAuthors(TitlePages pages)
+    {
+        var values = new List<string>(capacity: 2);
+        Add(WrittenThesisLanguage.Ro);
+        Add(WrittenThesisLanguage.Ru);
+
+        return values.Count == 0 ? "<none>" : string.Join("; ", values);
+
+        void Add(WrittenThesisLanguage language)
+        {
+            var page = pages[language];
+            if (page is null)
             {
-                var page = pages[language];
-                if (page is null)
-                {
-                    return;
-                }
-
-                values.Add($"{language}: author='{page.Author ?? ""}', title='{page.Title ?? ""}'");
+                return;
             }
+
+            values.Add($"{language}: author='{page.Author ?? ""}', title='{page.Title ?? ""}'");
         }
     }
 

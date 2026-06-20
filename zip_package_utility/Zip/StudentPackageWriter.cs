@@ -9,39 +9,43 @@ using UglyToad.PdfPig;
 using UglyToad.PdfPig.Core;
 using UglyToad.PdfPig.Writer;
 
-public readonly record struct StudentPackageWriteResult(
-    LocalStudentId StudentId,
+public readonly record struct PackageWriteResult(
+    PackageId PackageId,
     OptionalDocumentId PackageDocumentId,
     string? SkipReason);
 
-public sealed class StudentPackageWriter(
+public sealed class PackageWriter(
     IDocumentDb db,
     RelatedDocuments relatedDocuments,
     RelatedPaths relatedPaths,
-    PackageStudentLookup packageStudentLookup)
+    PackageThesisLookup packageThesisLookup)
 {
     private const float PdfImagePageScale = 4.27f;
 
-    public async Task<IReadOnlyList<StudentPackageWriteResult>> WritePackages(
-        StudentPackageCollection students,
+    public async Task<IReadOnlyList<PackageWriteResult>> WritePackages(
+        ThesisWorkbookDomain workbook,
+        PackageCollection packages,
         BasePathId outputBasePathId,
         CancellationToken cancellationToken)
     {
-        var results = new List<StudentPackageWriteResult>();
+        var results = new List<PackageWriteResult>();
         var outputBasePath = db.Get(outputBasePathId).BasePath;
         if (!outputBasePath.HasValue)
         {
             throw new InvalidOperationException("Package output base path must have a filesystem path.");
         }
 
-        foreach (var studentId in students.Ids)
+        foreach (var packageId in packages.Ids)
         {
-            var student = students[studentId];
-            var skipReason = GetPackageSkipReason(student);
+            var package = packages[packageId];
+            var thesis = workbook.Theses[package.ThesisId];
+            var student = workbook.Students[thesis.StudentId];
+            var teacher = workbook.Teachers[thesis.TeacherId];
+            var skipReason = GetPackageSkipReason(package);
             if (skipReason is not null)
             {
                 results.Add(new(
-                    StudentId: studentId,
+                    PackageId: packageId,
                     PackageDocumentId: OptionalDocumentId.Null,
                     SkipReason: skipReason));
                 continue;
@@ -49,11 +53,11 @@ public sealed class StudentPackageWriter(
 
             var teacherDir = Path.Combine(
                 outputBasePath.Value,
-                PathSegmentSanitizer.Sanitize(student.TeacherDisplayName));
+                PathSegmentSanitizer.Sanitize(teacher.DisplayName));
             Directory.CreateDirectory(teacherDir);
             var zipPath = Path.Combine(
                 teacherDir,
-                $"{PathSegmentSanitizer.Sanitize(student.StudentDisplayName)}.zip");
+                $"{PathSegmentSanitizer.Sanitize(student.DisplayName)}.zip");
 
             var zipDoc = db.EnsureDocument(new()
             {
@@ -63,10 +67,10 @@ public sealed class StudentPackageWriter(
                     basePath: outputBasePath,
                     fullFilePath: zipPath),
             });
-            packageStudentLookup.Set(zipDoc.Id, studentId);
+            packageThesisLookup.Set(zipDoc.Id, package.ThesisId);
             RegisterPackageRelations(
                 packageId: zipDoc.Id,
-                student: student,
+                package: package,
                 outputBasePathId: outputBasePathId);
 
             if (File.Exists(zipPath))
@@ -83,7 +87,7 @@ public sealed class StudentPackageWriter(
                                  cancellationToken))
                 {
                     await WriteImagesPdf(
-                        pages: student.GetPages(ScannedThesisDocumentType.Aviz).Take(1),
+                        pages: package.GetPages(ScannedThesisDocumentType.Aviz).Take(1),
                         output: e,
                         cancellationToken: cancellationToken);
                 }
@@ -94,7 +98,7 @@ public sealed class StudentPackageWriter(
                                  cancellationToken))
                 {
                     await WriteImagesPdf(
-                        pages: student.GetPages(ScannedThesisDocumentType.Formular).Take(1),
+                        pages: package.GetPages(ScannedThesisDocumentType.Formular).Take(1),
                         output: e,
                         cancellationToken: cancellationToken);
                 }
@@ -106,13 +110,14 @@ public sealed class StudentPackageWriter(
                 {
                     await WriteThesisPdf(
                         student: student,
+                        package: package,
                         output: e,
                         cancellationToken: cancellationToken);
                 }
             }
 
             results.Add(new(
-                StudentId: studentId,
+                PackageId: packageId,
                 PackageDocumentId: zipDoc.Id,
                 SkipReason: null));
         }
@@ -131,16 +136,16 @@ public sealed class StudentPackageWriter(
 
     private void RegisterPackageRelations(
         DocumentId packageId,
-        ScannedThesisDocumentsZipState student,
+        ThesisPackage package,
         BasePathId outputBasePathId)
     {
-        var originalThesisPdfId = student.OriginalThesisPdfId.Id;
+        var originalThesisPdfId = package.OriginalThesisPdfId.Id;
         relatedDocuments.Add(packageId, originalThesisPdfId);
         relatedPaths.Add(
             a: db.Get(originalThesisPdfId).BasePathId,
             b: outputBasePathId);
 
-        foreach (var imageId in student.GetAllPackageImageIds())
+        foreach (var imageId in package.GetAllPackageImageIds())
         {
             relatedDocuments.Add(packageId, imageId);
             var imageDoc = db.Get(imageId);
@@ -156,31 +161,31 @@ public sealed class StudentPackageWriter(
         }
     }
 
-    private static string? GetPackageSkipReason(ScannedThesisDocumentsZipState student)
+    private static string? GetPackageSkipReason(ThesisPackage package)
     {
-        if (!student.OriginalThesisPdfId.HasValue)
+        if (!package.OriginalThesisPdfId.HasValue)
         {
             return "no matched original thesis PDF";
         }
 
         var missing = new List<string>();
-        if (student.OriginalTitlePages[WrittenThesisLanguage.Ro] is null)
+        if (package.OriginalTitlePages[WrittenThesisLanguage.Ro] is null)
         {
             missing.Add("Romanian title page in original thesis PDF");
         }
-        if (student.Buckets[ScannedThesisDocumentType.TitlePageRo].Count == 0)
+        if (package.Buckets[ScannedThesisDocumentType.TitlePageRo].Count == 0)
         {
             missing.Add("Romanian title page");
         }
-        if (student.Buckets[ScannedThesisDocumentType.Declaration].Count == 0)
+        if (package.Buckets[ScannedThesisDocumentType.Declaration].Count == 0)
         {
             missing.Add("declaration");
         }
-        if (student.Buckets[ScannedThesisDocumentType.Aviz].Count == 0)
+        if (package.Buckets[ScannedThesisDocumentType.Aviz].Count == 0)
         {
             missing.Add("aviz");
         }
-        if (student.Buckets[ScannedThesisDocumentType.Formular].Count == 0)
+        if (package.Buckets[ScannedThesisDocumentType.Formular].Count == 0)
         {
             missing.Add("formular");
         }
@@ -191,27 +196,28 @@ public sealed class StudentPackageWriter(
     }
 
     private async Task WriteThesisPdf(
-        ScannedThesisDocumentsZipState student,
+        LocalStudent student,
+        ThesisPackage package,
         Stream output,
         CancellationToken cancellationToken)
     {
-        var originalThesisPdf = db.Get(student.OriginalThesisPdfId.Id);
+        var originalThesisPdf = db.Get(package.OriginalThesisPdfId.Id);
         using var originalDocument = PdfDocument.Open(originalThesisPdf.FullPath);
         using var builder = new PdfDocumentBuilder();
 
         AddPngPage(
             builder: builder,
-            imageId: student.GetPages(ScannedThesisDocumentType.TitlePageRo)[0].ImageId);
+            pageInfo: package.GetPages(ScannedThesisDocumentType.TitlePageRo)[0]);
 
-        var russianTitlePages = student.GetPages(ScannedThesisDocumentType.TitlePageRu);
+        var russianTitlePages = package.GetPages(ScannedThesisDocumentType.TitlePageRu);
         if (russianTitlePages.Count > 0)
         {
             AddPngPage(
                 builder: builder,
-                imageId: russianTitlePages[0].ImageId);
+                pageInfo: russianTitlePages[0]);
         }
 
-        var skipTitlePages = student.HasRussianOriginalTitlePage ? 2 : 1;
+        var skipTitlePages = package.HasRussianOriginalTitlePage(student) ? 2 : 1;
         var effectiveLastPage = FindEffectiveLastPage(
             document: originalDocument,
             minimumPageNumber: skipTitlePages + 1);
@@ -229,10 +235,10 @@ public sealed class StudentPackageWriter(
                 pageNumber: pageNumber);
         }
 
-        var declarationPages = student.GetPages(ScannedThesisDocumentType.Declaration);
+        var declarationPages = package.GetPages(ScannedThesisDocumentType.Declaration);
         AddPngPage(
             builder: builder,
-            imageId: declarationPages[0].ImageId);
+            pageInfo: declarationPages[0]);
 
         await output.WriteAsync(builder.Build(), cancellationToken);
     }
@@ -247,7 +253,7 @@ public sealed class StudentPackageWriter(
         {
             AddPngPage(
                 builder: builder,
-                imageId: page.ImageId);
+                pageInfo: page);
         }
 
         await output.WriteAsync(builder.Build(), cancellationToken);
@@ -255,30 +261,102 @@ public sealed class StudentPackageWriter(
 
     private void AddPngPage(
         PdfDocumentBuilder builder,
-        DocumentId imageId)
+        ClassifiedPageInfo pageInfo)
     {
-        using var stream = db.Get(imageId).OpenReadStream();
+        using var stream = OpenReadablePngStream(
+            pageInfo: pageInfo,
+            dimensions: out var dims);
         PdfPageBuilder page;
-        (float Width, float Height) dims;
-        {
-            using var skStream = new SKManagedStream(stream, disposeManagedStream: false);
-            using var codec = SKCodec.Create(skStream);
-            float width = codec.Info.Width / PdfImagePageScale;
-            float height = codec.Info.Height / PdfImagePageScale;
-            page = builder.AddPage(
-                width: width,
-                height: height);
-            dims = (width, height);
-            stream.Seek(0, SeekOrigin.Begin);
-        }
+        page = builder.AddPage(
+            width: dims.Width / PdfImagePageScale,
+            height: dims.Height / PdfImagePageScale);
 
         page.AddPng(
             stream,
             new PdfRectangle(
                 x1: 0,
                 y1: 0,
-                x2: dims.Width,
-                y2: dims.Height));
+                x2: dims.Width / PdfImagePageScale,
+                y2: dims.Height / PdfImagePageScale));
+    }
+
+    private Stream OpenReadablePngStream(
+        ClassifiedPageInfo pageInfo,
+        out (float Width, float Height) dimensions)
+    {
+        var degrees = pageInfo.Classification.Orientation.Degrees;
+        var normalizedDegrees = degrees % 360;
+        if (normalizedDegrees < 0)
+        {
+            normalizedDegrees += 360;
+        }
+
+        var imageStream = db.Get(pageInfo.ImageId).OpenReadStream();
+        if (normalizedDegrees == 0)
+        {
+            using var skStream = new SKManagedStream(imageStream, disposeManagedStream: false);
+            using var codec = SKCodec.Create(skStream);
+            dimensions = (codec.Info.Width, codec.Info.Height);
+            imageStream.Seek(0, SeekOrigin.Begin);
+            return imageStream;
+        }
+
+        using (imageStream)
+        using (var sourceBitmap = SKBitmap.Decode(imageStream))
+        {
+            var rotatedDimensions = normalizedDegrees is 90 or 270
+                ? new SKImageInfo(sourceBitmap.Height, sourceBitmap.Width, sourceBitmap.ColorType, sourceBitmap.AlphaType)
+                : new SKImageInfo(sourceBitmap.Width, sourceBitmap.Height, sourceBitmap.ColorType, sourceBitmap.AlphaType);
+            using var surface = SKSurface.Create(rotatedDimensions);
+            var canvas = surface.Canvas;
+            canvas.Clear(SKColors.White);
+            ApplyRotation(
+                canvas: canvas,
+                sourceBitmap: sourceBitmap,
+                degrees: normalizedDegrees);
+            canvas.DrawBitmap(sourceBitmap, 0, 0);
+            canvas.Flush();
+
+            using var image = surface.Snapshot();
+            using var encoded = image.Encode(SKEncodedImageFormat.Png, quality: 100);
+            var rotatedPngStream = new MemoryStream();
+            encoded.SaveTo(rotatedPngStream);
+            rotatedPngStream.Position = 0;
+            dimensions = (rotatedDimensions.Width, rotatedDimensions.Height);
+            return rotatedPngStream;
+        }
+    }
+
+    private static void ApplyRotation(
+        SKCanvas canvas,
+        SKBitmap sourceBitmap,
+        int degrees)
+    {
+        switch (degrees)
+        {
+            case 90:
+            {
+                canvas.Translate(sourceBitmap.Height, 0);
+                canvas.RotateDegrees(90);
+                break;
+            }
+            case 180:
+            {
+                canvas.Translate(sourceBitmap.Width, sourceBitmap.Height);
+                canvas.RotateDegrees(180);
+                break;
+            }
+            case 270:
+            {
+                canvas.Translate(0, sourceBitmap.Width);
+                canvas.RotateDegrees(270);
+                break;
+            }
+            default:
+            {
+                throw new InvalidOperationException($"Unsupported page rotation: {degrees}.");
+            }
+        }
     }
 
     private static int FindEffectiveLastPage(

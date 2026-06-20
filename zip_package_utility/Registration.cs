@@ -19,9 +19,9 @@ public static class Registration
         services.AddSingleton<OutputBasePathService>();
         services.AddSingleton<ScannedPdfImageSplitter>();
         services.AddSingleton<ScannedImageDataLookup>();
-        services.AddSingleton<ImageStudentLookup>();
-        services.AddSingleton<PackageStudentLookup>();
-        services.AddSingleton<StudentPackageWriter>();
+        services.AddSingleton<DocumentThesisLookup>();
+        services.AddSingleton<PackageThesisLookup>();
+        services.AddSingleton<PackageWriter>();
         services.AddSingleton<ClassifiedPageStudentAssignmentService>();
 
         services.AddTransient<ScannedThesisDocumentsRecognizer>();

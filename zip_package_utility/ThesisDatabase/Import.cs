@@ -79,13 +79,14 @@ public sealed class DocumentImportService(UniquePathDocumentDb db)
         foreach (var inputPath in inputPaths)
         {
             var fullPath = Path.GetFullPath(inputPath);
+            // TODO: This should not be allowed.
             if (File.Exists(fullPath))
             {
                 var directory = Path.GetDirectoryName(fullPath)
                     ?? throw new InvalidOperationException($"No directory for file path '{fullPath}'.");
                 yield return new(
                     BasePath: new(Path.GetFullPath(directory)),
-                    FilePaths: []);
+                    FilePaths: [fullPath]);
                 continue;
             }
 

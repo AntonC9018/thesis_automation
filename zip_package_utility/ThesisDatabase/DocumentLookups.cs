@@ -1,4 +1,5 @@
 using DocumentDatabase;
+using ThesisReview;
 
 public readonly record struct ScannedThesisImageData(
     DocumentId ImageId,
@@ -32,40 +33,40 @@ public sealed class ScannedImageDataLookup
     }
 }
 
-public sealed class ImageStudentLookup
+public sealed class DocumentThesisLookup
 {
-    private readonly Dictionary<DocumentId, LocalStudentId> _studentByImage = new();
+    private readonly Dictionary<DocumentId, LocalThesisId> _thesisByDocument = new();
 
     public void Set(
-        DocumentId imageId,
-        LocalStudentId studentId)
+        DocumentId documentId,
+        LocalThesisId thesisId)
     {
-        _studentByImage[imageId] = studentId;
+        _thesisByDocument[documentId] = thesisId;
     }
 
     public bool TryGet(
-        DocumentId imageId,
-        out LocalStudentId studentId)
+        DocumentId documentId,
+        out LocalThesisId thesisId)
     {
-        return _studentByImage.TryGetValue(imageId, out studentId);
+        return _thesisByDocument.TryGetValue(documentId, out thesisId);
     }
 }
 
-public sealed class PackageStudentLookup
+public sealed class PackageThesisLookup
 {
-    private readonly Dictionary<DocumentId, LocalStudentId> _studentByPackage = new();
+    private readonly Dictionary<DocumentId, LocalThesisId> _thesisByPackage = new();
 
     public void Set(
         DocumentId packageId,
-        LocalStudentId studentId)
+        LocalThesisId thesisId)
     {
-        _studentByPackage[packageId] = studentId;
+        _thesisByPackage[packageId] = thesisId;
     }
 
     public bool TryGet(
         DocumentId packageId,
-        out LocalStudentId studentId)
+        out LocalThesisId thesisId)
     {
-        return _studentByPackage.TryGetValue(packageId, out studentId);
+        return _thesisByPackage.TryGetValue(packageId, out thesisId);
     }
 }

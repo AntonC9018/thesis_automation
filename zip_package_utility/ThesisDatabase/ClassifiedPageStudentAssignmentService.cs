@@ -1,17 +1,18 @@
 using DocumentDatabase;
-using ThesisReview;
 using ThesisReview.Common;
 
 namespace ThesisReview;
 
 public sealed class ClassifiedPageStudentAssignmentService(
     RelatedDocuments relatedDocuments,
-    ImageStudentLookup imageStudentLookup,
+    DocumentThesisLookup documentThesisLookup,
     IDocumentDb db)
 {
-    public void AssignClassifiedPagesToStudents(
+    public void AssignClassifiedPagesToTheses(
         IReadOnlyList<ClassifiedPageInfo> classifiedPages,
-        StudentPackageCollection students,
+        LocalStudentCollection students,
+        LocalThesisCollection theses,
+        ThesisDocumentAssignments assignments,
         StudentNameMatcher packageMatcher,
         PackUpZipsSummary summary)
     {
@@ -60,13 +61,27 @@ public sealed class ClassifiedPageStudentAssignmentService(
                 }
 
                 var studentId = groupMatch.StudentId;
+                if (!TryGetSingleThesisForStudent(
+                        theses: theses,
+                        studentId: studentId,
+                        thesisId: out var thesisId,
+                        reason: out var thesisReason))
+                {
+                    summary.UnmatchedOrAmbiguousDocuments++;
+                    Console.WriteLine(
+                        $"Student match result: scanned PDF {sourceText}: skipped; {thesisReason}");
+                    continue;
+                }
+
                 var student = students[studentId];
                 summary.MatchedStudentIndices.Add(studentId);
                 Console.WriteLine(
                     $"Student match result: scanned PDF {sourceText}: " +
-                    $"matched -> '{student.StudentDisplayName}' score={groupMatch.Score:0.##}");
+                    $"matched -> '{student.DisplayName}' score={groupMatch.Score:0.##}");
                 AssignPagesInSingleStudentGroup(
                     pages: pages,
+                    thesisId: thesisId,
+                    assignments: assignments,
                     student: student,
                     studentId: studentId);
                 continue;
@@ -78,6 +93,8 @@ public sealed class ClassifiedPageStudentAssignmentService(
             AssignPagesInMultiStudentGroup(
                 pageMatches: pageMatches,
                 students: students,
+                theses: theses,
+                assignments: assignments,
                 summary: summary);
         }
     }
@@ -101,13 +118,17 @@ public sealed class ClassifiedPageStudentAssignmentService(
 
     private void AssignPagesInSingleStudentGroup(
         IReadOnlyList<ClassifiedPageInfo> pages,
-        ScannedThesisDocumentsZipState student,
+        LocalThesisId thesisId,
+        ThesisDocumentAssignments assignments,
+        LocalStudent student,
         LocalStudentId studentId)
     {
         foreach (var page in pages)
         {
-            AssignPageToStudent(
+            AssignPageToThesis(
                 page: page,
+                thesisId: thesisId,
+                assignments: assignments,
                 student: student,
                 studentId: studentId);
         }
@@ -115,7 +136,9 @@ public sealed class ClassifiedPageStudentAssignmentService(
 
     private void AssignPagesInMultiStudentGroup(
         IReadOnlyList<PageStudentMatch> pageMatches,
-        StudentPackageCollection students,
+        LocalStudentCollection students,
+        LocalThesisCollection theses,
+        ThesisDocumentAssignments assignments,
         PackUpZipsSummary summary)
     {
         LocalStudentId? previousMatchedStudentId = null;
@@ -129,13 +152,27 @@ public sealed class ClassifiedPageStudentAssignmentService(
                         previousMatchedStudentId: previousMatchedStudentId,
                         studentId: out var inferredStudentId))
                 {
+                    if (!TryGetSingleThesisForStudent(
+                            theses: theses,
+                            studentId: inferredStudentId,
+                            thesisId: out var inferredThesisId,
+                            reason: out var inferredThesisReason))
+                    {
+                        summary.UnmatchedOrAmbiguousDocuments++;
+                        Console.WriteLine(
+                            $"Student match result: image {db.Get(page.ImageId).FilePath}: skipped; {inferredThesisReason}");
+                        continue;
+                    }
+
                     var inferredStudent = students[inferredStudentId];
                     summary.MatchedStudentIndices.Add(inferredStudentId);
                     Console.WriteLine(
                         $"Student match result: image {db.Get(page.ImageId).FilePath}: " +
-                        $"inferred declaration -> '{inferredStudent.StudentDisplayName}' from previous matched page.");
-                    AssignPageToStudent(
+                        $"inferred declaration -> '{inferredStudent.DisplayName}' from previous matched page.");
+                    AssignPageToThesis(
                         page: page,
+                        thesisId: inferredThesisId,
+                        assignments: assignments,
                         student: inferredStudent,
                         studentId: inferredStudentId);
                     continue;
@@ -149,10 +186,24 @@ public sealed class ClassifiedPageStudentAssignmentService(
 
             var studentId = pageMatch.Match.StudentId;
             previousMatchedStudentId = studentId;
+            if (!TryGetSingleThesisForStudent(
+                    theses: theses,
+                    studentId: studentId,
+                    thesisId: out var thesisId,
+                    reason: out var thesisReason))
+            {
+                summary.UnmatchedOrAmbiguousDocuments++;
+                Console.WriteLine(
+                    $"Student match result: image {db.Get(page.ImageId).FilePath}: skipped; {thesisReason}");
+                continue;
+            }
+
             var student = students[studentId];
             summary.MatchedStudentIndices.Add(studentId);
-            AssignPageToStudent(
+            AssignPageToThesis(
                 page: page,
+                thesisId: thesisId,
+                assignments: assignments,
                 student: student,
                 studentId: studentId);
         }
@@ -175,29 +226,36 @@ public sealed class ClassifiedPageStudentAssignmentService(
         return false;
     }
 
-    private void AssignPageToStudent(
+    private void AssignPageToThesis(
         ClassifiedPageInfo page,
-        ScannedThesisDocumentsZipState student,
+        LocalThesisId thesisId,
+        ThesisDocumentAssignments assignments,
+        LocalStudent student,
         LocalStudentId studentId)
     {
+        _ = studentId;
         if (page.Classification.Type == ThesisDocumentType.None)
         {
             Console.WriteLine(
                 $"Student match result: image {db.Get(page.ImageId).FilePath}: " +
-                $"student '{student.StudentDisplayName}' assigned, discarded unclassified page.");
+                $"student '{student.DisplayName}' assigned, discarded unclassified page.");
             return;
         }
 
-        if (!TryMapBucket(page.Classification, out var bucket))
+        if (!ThesisPackage.TryMapBucket(page.Classification, out _))
         {
             Console.WriteLine(
                 $"Student match result: image {db.Get(page.ImageId).FilePath}: " +
-                $"student '{student.StudentDisplayName}' assigned, no package bucket for type={page.Classification.Type}.");
+                $"student '{student.DisplayName}' assigned, no package bucket for type={page.Classification.Type}.");
             return;
         }
 
-        student.Buckets[bucket].Add(page);
-        imageStudentLookup.Set(page.ImageId, studentId);
+        assignments.AssignScannedPage(
+            thesisId: thesisId,
+            page: page);
+        documentThesisLookup.Set(
+            documentId: page.ImageId,
+            thesisId: thesisId);
     }
 
     private static StudentMatchResult MatchClassifiedGroup(
@@ -259,40 +317,25 @@ public sealed class ClassifiedPageStudentAssignmentService(
             score: best.Value);
     }
 
-    private static bool TryMapBucket(
-        ExtractedThesisDocumentInfo info,
-        out ScannedThesisDocumentType bucket)
+    private static bool TryGetSingleThesisForStudent(
+        LocalThesisCollection theses,
+        LocalStudentId studentId,
+        out LocalThesisId thesisId,
+        out string reason)
     {
-        switch (info.Type)
+        var thesisIds = theses.FindByStudent(studentId);
+        if (thesisIds.Count == 1)
         {
-            case ThesisDocumentType.TitlePage:
-            {
-                bucket = info.DocumentLanguage == DocumentLanguage.Ru
-                    ? ScannedThesisDocumentType.TitlePageRu
-                    : ScannedThesisDocumentType.TitlePageRo;
-                return true;
-            }
-            case ThesisDocumentType.Declaration:
-            {
-                bucket = ScannedThesisDocumentType.Declaration;
-                return true;
-            }
-            case ThesisDocumentType.Aviz:
-            {
-                bucket = ScannedThesisDocumentType.Aviz;
-                return true;
-            }
-            case ThesisDocumentType.Formular:
-            {
-                bucket = ScannedThesisDocumentType.Formular;
-                return true;
-            }
-            default:
-            {
-                bucket = default;
-                return false;
-            }
+            thesisId = thesisIds[0];
+            reason = "";
+            return true;
         }
+
+        thesisId = LocalThesisId.Null;
+        reason = thesisIds.Count == 0
+            ? "matched student has no thesis"
+            : $"matched student has {thesisIds.Count} theses";
+        return false;
     }
 
     private readonly record struct PageStudentMatch(

@@ -1,8 +1,6 @@
 using System.Diagnostics;
 using DocumentDatabase;
-using ScheduleLib;
 using ScheduleLib.Helper;
-using ScheduleLib.Theses.Parsing;
 
 namespace ThesisReview;
 
@@ -15,58 +13,45 @@ public enum ScannedThesisDocumentType
     Formular,
 }
 
-public sealed class ScannedThesisDocumentsZipState
+public sealed class ThesisPackage(LocalThesisId thesisId)
 {
-    public ScannedThesisDocumentsZipState(Thesis thesis)
-    {
-        Thesis = thesis;
-        LatinAliases.Add(StudentDisplayName);
-    }
-
-    public Thesis Thesis { get; }
+    public LocalThesisId ThesisId { get; } = thesisId;
     public OptionalDocumentId OriginalThesisPdfId { get; set; } = OptionalDocumentId.Null;
     public TitlePages OriginalTitlePages { get; } = new();
-    public List<string> LatinAliases { get; } = [];
-    public List<string> CyrillicAliases { get; } = [];
     public OneForEachEnumMemberArray<ScannedThesisDocumentType, List<ClassifiedPageInfo>> Buckets { get; } =
         CreateBuckets();
 
-    public string StudentDisplayName => Thesis.StudentName.ToString();
-    public string TeacherDisplayName => Thesis.TeacherName.ToString();
-
-    public bool HasRussianOriginalTitlePage
+    public static ThesisPackage Create(
+        LocalThesisId thesisId,
+        ThesisDocumentAssignments assignments)
     {
-        get
+        var package = new ThesisPackage(thesisId);
+        if (assignments.TryGetOriginalThesisPdf(thesisId, out var originalThesisPdf))
         {
-            if (CyrillicAliases.Count > 0)
+            package.OriginalThesisPdfId = originalThesisPdf.DocumentId;
+            package.OriginalTitlePages.CopyFrom(originalThesisPdf.TitlePages);
+        }
+
+        foreach (var page in assignments.GetScannedPages(thesisId))
+        {
+            if (TryMapBucket(page.Classification, out var bucket))
             {
-                return true;
+                package.Buckets[bucket].Add(page);
             }
-            var russianPage = OriginalTitlePages[WrittenThesisLanguage.Ru];
-            return russianPage != null;
         }
+
+        return package;
     }
 
-    public void AddAliasesFromTitlePages(TitlePages titlePages)
+    public bool HasRussianOriginalTitlePage(LocalStudent student)
     {
-        AddAliasFromTitlePage(titlePages[WrittenThesisLanguage.Ro]);
-        AddAliasFromTitlePage(titlePages[WrittenThesisLanguage.Ru]);
-    }
-
-    private void AddAliasFromTitlePage(ThesisTitlePageData? page)
-    {
-        if (page?.Author == null)
+        if (student.CyrillicAliases.Count > 0)
         {
-            return;
+            return true;
         }
 
-        var target = NameNormalizer.ContainsCyrillic(page.Author)
-            ? CyrillicAliases
-            : LatinAliases;
-        if (!target.Any(x => IgnoreDiacriticsAndCaseComparer.Instance.Equals(x, page.Author)))
-        {
-            target.Add(page.Author);
-        }
+        var russianPage = OriginalTitlePages[WrittenThesisLanguage.Ru];
+        return russianPage != null;
     }
 
     public IReadOnlyList<ClassifiedPageInfo> GetPages(ScannedThesisDocumentType bucket)
@@ -95,5 +80,41 @@ public sealed class ScannedThesisDocumentsZipState
             b.Value = [];
         }
         return buckets;
+    }
+
+    public static bool TryMapBucket(
+        ExtractedThesisDocumentInfo info,
+        out ScannedThesisDocumentType bucket)
+    {
+        switch (info.Type)
+        {
+            case ThesisDocumentType.TitlePage:
+            {
+                bucket = info.DocumentLanguage == DocumentLanguage.Ru
+                    ? ScannedThesisDocumentType.TitlePageRu
+                    : ScannedThesisDocumentType.TitlePageRo;
+                return true;
+            }
+            case ThesisDocumentType.Declaration:
+            {
+                bucket = ScannedThesisDocumentType.Declaration;
+                return true;
+            }
+            case ThesisDocumentType.Aviz:
+            {
+                bucket = ScannedThesisDocumentType.Aviz;
+                return true;
+            }
+            case ThesisDocumentType.Formular:
+            {
+                bucket = ScannedThesisDocumentType.Formular;
+                return true;
+            }
+            default:
+            {
+                bucket = default;
+                return false;
+            }
+        }
     }
 }
