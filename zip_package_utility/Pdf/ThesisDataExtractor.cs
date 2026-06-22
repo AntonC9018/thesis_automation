@@ -11,11 +11,13 @@ public sealed record ThesisTitlePageData
     public string? University { get; }
     public string? Faculty { get; }
     public string? Department { get; }
+    // Change to ScheduleLib.Parsing.Name
     public string? Author { get; }
     public string? Title { get; }
     public string? Specialty { get; }
     public string? ThesisType { get; }
     public string? DepartmentHead { get; }
+    // Change to ScheduleLib.Parsing.Name
     public string? ScientificAdvisor { get; }
     public string? Group { get; }
     public int? Year { get; }
@@ -95,7 +97,7 @@ public static class ThesisTitlePageReader
     private static readonly Regex GroupRegex =
         new(@"\b(?:[A-Z]{1,3}\d{4}|[А-ЯA-Z]{1,3}\d{4})\b", RegexOptions.Compiled);
 
-    public static TitlePages ReadTitlePages(Stream pdfStream)
+    public static ValueTask<TitlePages> ReadTitlePages(Stream pdfStream)
     {
         if (pdfStream.CanSeek)
             pdfStream.Position = 0;
@@ -120,7 +122,7 @@ public static class ThesisTitlePageReader
             result[t.Value.Language] = t.Value.Data;
         }
 
-        return result;
+        return new(result);
     }
 
     private static (WrittenThesisLanguage Language, ThesisTitlePageData Data)? ParseTitlePage(

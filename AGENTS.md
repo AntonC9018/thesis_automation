@@ -80,3 +80,13 @@ foreach (var w in warningPayload)
 ENFORCE the invariants with assertions, not with defensive programming.
 We DON'T DO defensive programming in this codebase.
 
+We don't care about backward compatibility.
+All of the uses of our code is here in our code.
+Breaking changes are good for replacing a wrong abstraction.
+
+Some of the abstractions are underspecified, which is expected.
+You should ask if any part of any abstraction is confusing 
+to make sure the direction you take it is correct.
+
+If an instruction from the user has ambiguous wording,
+you MUST stop and ask for clarification before doing any further work.

@@ -58,7 +58,7 @@ public enum BasePathTag
 {
     None,
     ScannedPdf,
-    ScannedPng,
+    ScannedImage,
     ThesisPdf,
     Aviz,
     Formular,

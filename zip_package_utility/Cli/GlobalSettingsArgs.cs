@@ -1,0 +1,44 @@
+using CommandDotNet;
+
+namespace ThesisReview.Cli;
+
+// Parsed from CLI
+sealed class GlobalSettingsArgs : IArgumentModel
+{
+    [Option("TesseractDataPath")]
+    public string? TesseractDataPath { get; set; }
+
+    [Option("ThesesWorkbookPath")]
+    public string? ThesesWorkbookPath { get; set; }
+}
+
+sealed class ApplyGlobalSettingsOverrides(Ambient<GlobalSettingsArgs> _values) : 
+    IConfigureOptions<ScannedThesisDocumentsRecognizerSettings>, 
+    IConfigureOptions<ThesisWorkbookSettings>
+{
+    private GlobalSettingsArgs GetArgs()
+    {
+        var v = _values.Value;
+        Debug.Assert(v is { }, "Must be set from args before any options are resolved");
+        return v;
+    }
+
+    public void Configure(ScannedThesisDocumentsRecognizerSettings options)
+    {
+        var v = GetArgs();
+        if (v.TesseractDataPath != null)
+        {
+            options.TesseractTrainedModelsDataPath = v.TesseractDataPath;
+        }
+    }
+
+    public void Configure(ThesisWorkbookSettings options)
+    {
+        var v = GetArgs();
+        if (v.ThesesWorkbookPath != null)
+        {
+            options.Path = v.ThesesWorkbookPath;
+        }
+    }
+}
+

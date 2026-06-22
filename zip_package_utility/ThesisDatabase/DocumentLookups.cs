@@ -5,34 +5,6 @@ public readonly record struct ScannedThesisImageData(
     DocumentId ImageId,
     ExtractedThesisDocumentInfo Classification);
 
-public sealed class ScannedImageDataLookup
-{
-    private readonly Dictionary<DocumentId, ExtractedThesisDocumentInfo> _dataByImage = new();
-
-    public void Set(DocumentId imageId, ExtractedThesisDocumentInfo data)
-    {
-        _dataByImage[imageId] = data;
-    }
-
-    public void Set(ClassifiedThesisDocumentImage data)
-    {
-        Set(data.Id, data.Classification);
-    }
-
-    public ExtractedThesisDocumentInfo Get(DocumentId imageId)
-    {
-        return _dataByImage[imageId];
-    }
-
-    public IEnumerable<(DocumentId ImageId, ExtractedThesisDocumentInfo Data)> Get(DocumentIdsParameter imageIds)
-    {
-        foreach (var imageId in imageIds)
-        {
-            yield return (imageId, Get(imageId));
-        }
-    }
-}
-
 public sealed class DocumentThesisLookup
 {
     private readonly Dictionary<DocumentId, LocalThesisId> _thesisByDocument = new();

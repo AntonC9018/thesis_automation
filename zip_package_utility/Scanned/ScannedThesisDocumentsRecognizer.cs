@@ -15,6 +15,7 @@ public sealed class ScannedThesisDocumentsRecognizer : IDisposable
 {
     private readonly OneForEachEnumMemberArray<DocumentLanguage, TesseractEngine> _languageEngines;
     private readonly TesseractEngine _osdEngine;
+    private readonly double _acceptedOrientationAccuracy;
 
     public ScannedThesisDocumentsRecognizer(
         IOptions<ScannedThesisDocumentsRecognizerSettings> opts)
@@ -34,6 +35,7 @@ public sealed class ScannedThesisDocumentsRecognizer : IDisposable
         }
 
         _osdEngine = new TesseractEngine(settings.TesseractTrainedModelsDataPath, "osd", settings.EngineMode);
+        _acceptedOrientationAccuracy = settings.AcceptedOrentationResultAccuracy;
     }
 
     public void Dispose()
@@ -46,7 +48,9 @@ public sealed class ScannedThesisDocumentsRecognizer : IDisposable
         _osdEngine.Dispose();
     }
 
-    public Task<ExtractedThesisDocumentInfo> Recognize(string filePath, CancellationToken cancellationToken)
+    public ValueTask<ExtractedThesisDocumentInfo> Recognize(
+        string filePath,
+        CancellationToken cancellationToken)
     {
         _ = cancellationToken;
 
@@ -73,14 +77,15 @@ public sealed class ScannedThesisDocumentsRecognizer : IDisposable
             }
         }
 
-        return Task.FromResult<ExtractedThesisDocumentInfo>(new()
+        var ret = new ExtractedThesisDocumentInfo()
         {
             DocumentLanguage = bestCandidate.Language,
             Type = bestCandidate.DocumentType,
             Orientation = orientation,
             StudentName = bestCandidate.StudentName,
             ThesisTitle = bestCandidate.ThesisTitle,
-        });
+        };
+        return new(ret);
     }
 
     private OrientationDegrees DetectOrientation(Pix pix)
@@ -89,7 +94,7 @@ public sealed class ScannedThesisDocumentsRecognizer : IDisposable
         {
             using var osdPage = _osdEngine.Process(pix, PageSegMode.OsdOnly);
             osdPage.DetectBestOrientation(out int degrees, out float confidence);
-            if (confidence < 1)
+            if (confidence < _acceptedOrientationAccuracy)
             {
                 return new(0);
             }
@@ -123,6 +128,7 @@ public sealed class ScannedThesisDocumentsRecognizerSettings
 {
     public required string TesseractTrainedModelsDataPath { get; set; }
     public EngineMode EngineMode { get; set; } = EngineMode.Default;
+    public double AcceptedOrentationResultAccuracy { get; set; } = 1;
 }
 
 public enum ThesisDocumentType
@@ -1293,73 +1299,74 @@ public readonly record struct ClassifiedThesisDocumentImage(
     DocumentId Id,
     ExtractedThesisDocumentInfo Classification);
 
-public sealed class ScannedThesisDocumentClassifier(
-    LimitedPool<ScannedThesisDocumentsRecognizer> pool,
-    RelatedDocuments relatedDocuments)
-{
-    public IDocumentDb db => relatedDocuments.Source;
 
-    public async Task<IReadOnlyList<ClassifiedThesisDocumentImage>> Classify(
-        DocumentIdsParameter images,
-        CancellationToken cancellationToken)
+public sealed class ScannedThesisDocumentClassifier(
+    LimitedPool<ScannedThesisDocumentsRecognizer> pool)
+{
+    private readonly record struct ImageData(
+        ExtractedThesisDocumentInfo Info,
+        SplitImage Image);
+
+    public async Task<IEnumerable<ClassifiedThesisDocumentImage>> Classify(
+        TaskExecutionContext context,
+        List<SplitImage> images)
     {
-        var results = new ConcurrentBag<ClassifiedThesisDocumentImage>();
-        await Parallel.ForEachAsync(images.Ids, cancellationToken, async (imageId, cancellationToken) => 
+        var results = new ConcurrentBag<ImageData>();
+        await Parallel.ForEachAsync(
+            images,
+            context.CancellationToken,
+            async (im, cancellationToken) => 
         {
             using var recognizer = await pool.Rent(cancellationToken);
-            var image = db.Get(imageId);
+            var image = context.Documents.Get(im.ImageId);
             var output = await recognizer.Value.Recognize(image.FullPath, cancellationToken);
-            results.Add(new(imageId, output));
+            results.Add(new(output, im));
         });
 
         var withInferredStudent = results
-            .GroupBy(x => relatedDocuments.GroupKey(x.Id))
-            .SelectMany(x => InferDeclarationStudents(x.ToArray()))
-            .OrderBy(x => x.Id.Value)
-            .ToArray();
+            .GroupBy(x => x.Image.SourceDocumentId)
+            .SelectMany(x => InferDeclarationStudents(x))
+            .Select(x => new ClassifiedThesisDocumentImage(x.Image.ImageId, x.Info));
 
         return withInferredStudent;
     }
 
-    private static IEnumerable<ClassifiedThesisDocumentImage> InferDeclarationStudents(
-        IEnumerable<ClassifiedThesisDocumentImage> items)
+    private static IEnumerable<ImageData> InferDeclarationStudents(
+        IEnumerable<ImageData> items)
     {
-        // Declarations are always Romanian. If OCR missed the declaration name,
-        // infer it only from the Romanian title page in the same related group.
-        var romanianTitlePageNames = items
-            .Select(x => x.Classification)
-            .Where(x => x is 
+        using var e = items.GetEnumerator();
+        
+        ImageData? titlePageRo = null;
+        while (e.MoveNext())
+        {
+            var x = e.Current;
+
+            if (x.Info is 
             {
                 Type: ThesisDocumentType.TitlePage,
                 DocumentLanguage: DocumentLanguage.Ro,
                 StudentName: { },
             })
-            .Select(x => x.StudentName)
-            .Distinct(StringComparer.Ordinal);
-        var inferredDeclarationName = romanianTitlePageNames.FirstOrDefault();
-        if (inferredDeclarationName is null)
-        {
-            return items;
-        }
+            {
+                titlePageRo = x;
+            }
 
-        return items.Select(x =>
-        {
-            var info = x.Classification;
-            if (info.Type != ThesisDocumentType.Declaration)
+            if (x.Info is 
             {
-                return x;
-            }
-            if (info.StudentName != null)
+                Type: ThesisDocumentType.Declaration,
+                StudentName: null
+            } && titlePageRo.HasValue)
             {
-                return x;
-            }
-            return x with
-            {
-                Classification = info with
+                x = x with
                 {
-                    StudentName = inferredDeclarationName,
-                },
-            };
-        });
+                    Info = x.Info with
+                    {
+                        StudentName = titlePageRo.Value.Info.StudentName,
+                    },
+                };
+            }
+
+            yield return x;
+        }
     }
 }

@@ -7,6 +7,11 @@ using ScheduleLib.Theses.Parsing;
 
 namespace ThesisReview;
 
+public sealed class ThesisWorkbookSettings
+{
+    public string Path { get; set; } = "data/theses.xlsx";
+}
+
 public readonly record struct LocalStudentId(int Value)
 {
     public bool HasValue => Value >= 0;
@@ -269,20 +274,6 @@ public sealed class PackageCollection
                 yield return new(i);
             }
         }
-    }
-
-    public static PackageCollection Create(
-        ThesisDocumentAssignments assignments)
-    {
-        var result = new PackageCollection();
-        foreach (var thesisId in assignments.GetAssignedThesisIds())
-        {
-            result.Add(ThesisPackage.Create(
-                thesisId: thesisId,
-                assignments: assignments));
-        }
-
-        return result;
     }
 }
 

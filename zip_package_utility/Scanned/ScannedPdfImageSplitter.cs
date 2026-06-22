@@ -1,54 +1,50 @@
 using Common;
 using DocumentDatabase;
+using ScheduleLib;
 using ThesisReview.Common;
 
-public sealed class ScannedPdfImageSplitter(
-    IDocumentDb db,
-    RelatedDocuments relatedDocuments,
-    RelatedPaths relatedPaths)
+public readonly record struct SplitImage(
+    DocumentId ImageId,
+    DocumentId SourceDocumentId);
+
+public sealed class ScannedPdfImageSplitter(RelatedDocuments relatedDocuments)
 {
     private const float PdfImagePageScale = 4.27f;
     private readonly object _gate = new();
 
-    public async Task<List<DocumentId>> SplitToImages(
+    public async Task<List<SplitImage>> SplitToImages(
+        TaskExecutionContext context,
         DocumentIdsParameter scannedPdfIds,
-        BasePathId outputBasePathId,
-        CancellationToken cancellationToken)
+        BasePathId outputBasePathId)
     {
-        var imageIds = new List<DocumentId>();
+        var result = new List<SplitImage>();
         var runDirectoryName = Guid.NewGuid().ToString("N");
-        var sources = scannedPdfIds.Ids
-            .Select((id, index) => new SourcePdfToSplit(
-                Id: id,
-                Ordinal: index + 1))
-            .ToArray();
 
-        await Parallel.ForEachAsync(sources, cancellationToken, async (sourcePdf, cancellationToken) =>
+        await Parallel.ForEachAsync(
+            scannedPdfIds.Ids.WithIndex(),
+            context.CancellationToken,
+            async (sourcePdf, cancellationToken) =>
         {
-            var sourcePdfId = sourcePdf.Id;
-            var sourceDoc = db.Get(sourcePdfId);
-            lock (_gate)
-            {
-                relatedPaths.Add(
-                    a: sourceDoc.BasePathId,
-                    b: outputBasePathId);
-            }
+            var sourcePdfId = sourcePdf.Item;
+            var sourceDoc = context.Documents.Get(sourcePdfId);
 
             RegisterOutput registerOutput = pageNumber =>
             {
-                var imageFileName = $"source-{sourcePdf.Ordinal:D4}-page-{pageNumber:D4}.png";
+                var imageFileName = $"source-{sourcePdf.Index:D4}-page-{pageNumber:D4}.png";
                 var imageFilePath = Path.Combine(runDirectoryName, imageFileName);
                 DocumentAccessor imageDoc;
                 lock (_gate)
                 {
-                    imageDoc = db.EnsureDocument(new()
+                    bool exists = context.Documents.TryAddDocument(new()
                     {
                         BasePath = outputBasePathId,
                         DocumentFormat = DocumentFormat1.Png,
                         FilePath = new(imageFilePath),
-                    });
+                    }, out imageDoc);
                     relatedDocuments.Add(sourcePdfId, imageDoc.Id);
-                    imageIds.Add(imageDoc.Id);
+                    result.Add(new(
+                        ImageId: imageDoc.Id,
+                        SourceDocumentId: sourcePdfId));
                 }
 
                 return imageDoc.FullPath;
@@ -62,11 +58,7 @@ public sealed class ScannedPdfImageSplitter(
                 scale: PdfImagePageScale);
         });
 
-        imageIds.SortBy(x => x.Value);
-        return imageIds;
+        result.SortBy(x => (x.SourceDocumentId, x.ImageId));
+        return result;
     }
-
-    private readonly record struct SourcePdfToSplit(
-        DocumentId Id,
-        int Ordinal);
 }

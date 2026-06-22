@@ -1,11 +1,19 @@
 using DocumentDatabase;
 
-public readonly record struct FileSystemEntryDoesNotExist();
+public readonly record struct FileSystemEntryDoesNotExist(string Path);
 
 public static class DocumentImportHelper
 {
     extension (TaskExecutionContext context)
     {
+        public List<DocumentId> ImportRecursive(
+            string inputPath,
+            BasePathTag basePathTag,
+            DocumentFormat1 format = default)
+        {
+            return context.ImportRecursive([inputPath], basePathTag, format);
+        }
+
         public List<DocumentId> ImportRecursive(
             IReadOnlyList<string> inputPaths,
             BasePathTag basePathTag,
@@ -24,10 +32,11 @@ public static class DocumentImportHelper
                     _ => throw new NotSupportedException(),
                 };
             }
+
             var result = new List<DocumentId>();
-            foreach (var group in EnumerateImportGroups(inputPaths, format))
+            foreach (var group in context.EnumerateImportGroups(inputPaths, format))
             {
-                var basePathId = db.EnsureBasePath(new()
+                var basePathId = context.Documents.EnsureBasePath(new()
                 {
                     BasePath = group.BasePath,
                     Tag = basePathTag,
@@ -35,7 +44,7 @@ public static class DocumentImportHelper
 
                 foreach (var file in group.FilePaths)
                 {
-                    bool added = db.TryAddDocument(new()
+                    bool added = context.Documents.TryAddDocument(new()
                     {
                         DocumentFormat = format,
                         FilePath = FilePath.CreateRelativeToBasePath(basePath: group.BasePath, file),
@@ -47,7 +56,6 @@ public static class DocumentImportHelper
                     }
                 }
             }
-
             return result;
         }
 
@@ -75,30 +83,23 @@ public static class DocumentImportHelper
 
                 if (!Directory.Exists(fullPath))
                 {
-                    context.ErrorSink.Add($"PDF input path skipped because it does not exist: {fullPath}");
+                    context.Errors.Add(new FileSystemEntryDoesNotExist(fullPath));
                     continue;
                 }
 
                 var basePath = new BasePath(fullPath);
                 var files = Directory.EnumerateFiles(fullPath, searchPattern: $"*.{importedFileFormat}", enumOptions);
-                yield return new(basePath, files);
+                yield return new(
+                    IsFile: false,
+                    basePath,
+                    files);
             }
         }
-    }
 
-
-    public List<DocumentId> ImportScannedPngDirectory(TaskExecutionContext context, string path)
-    {
-        return ImportRecursive([path], BasePathTag.ScannedPng, DocumentFormat1.Png);
-    }
-
-    public IEnumerable<DocumentId> GetDocumentsInBasePath(
-        BasePathId basePathId,
-        DocumentFormat1 format)
-    {
-        return db.GetDocuments(basePathId)
-            .Where(x => x.Format == format)
-            .Select(x => x.Id);
+        public List<DocumentId> ImportScannedPngDirectory(string path)
+        {
+            return context.ImportRecursive([path], BasePathTag.ScannedImage, DocumentFormat1.Png);
+        }
     }
 
     private readonly record struct ImportGroup(
@@ -108,26 +109,35 @@ public static class DocumentImportHelper
     {
     }
 
-}
-
-public sealed class OutputBasePathService(IDocumentDb db)
-{
-    public BasePathId EnsureOutputBasePath(
-        string path,
-        BasePathTag tag,
-        bool clean)
+    extension (IDocumentDb db)
     {
-        var fullPath = Path.GetFullPath(path);
-        if (clean && Directory.Exists(fullPath))
+        public IEnumerable<DocumentId> GetDocumentsInBasePath(
+            BasePathId basePathId,
+            DocumentFormat1 format)
         {
-            Directory.Delete(fullPath, recursive: true);
+            return db.GetDocuments(basePathId)
+                .Where(x => x.Format == format)
+                .Select(x => x.Id);
         }
 
-        Directory.CreateDirectory(fullPath);
-        return db.EnsureBasePath(new()
+        public BasePathId EnsureOutputBasePath(
+            string path,
+            BasePathTag tag,
+            bool clean)
         {
-            BasePath = new(fullPath),
-            Tag = tag,
-        }).Id;
+            var fullPath = Path.GetFullPath(path);
+            if (clean && Directory.Exists(fullPath))
+            {
+                Directory.Delete(fullPath, recursive: true);
+            }
+
+            Directory.CreateDirectory(fullPath);
+            var ret = db.EnsureBasePath(new()
+            {
+                BasePath = new(fullPath),
+                Tag = tag,
+            }).Id;
+            return ret;
+        }
     }
 }

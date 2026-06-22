@@ -1,4 +1,5 @@
 using ScheduleLib;
+using ScheduleLib.Parsing;
 
 namespace ThesisReview;
 
@@ -12,9 +13,9 @@ public enum NameMatchScope
 public readonly record struct StudentMatchResult(
     LocalStudentId StudentId,
     double Score,
-    string Reason)
+    string? Reason)
 {
-    public bool HasValue => StudentId.Value >= 0;
+    public bool IsError => Reason != null;
 
     public static StudentMatchResult Match(
         LocalStudentId studentId,
@@ -23,14 +24,23 @@ public readonly record struct StudentMatchResult(
         return new(
             StudentId: studentId,
             Score: score,
-            Reason: "");
+            Reason: null);
     }
 
     public static StudentMatchResult NoMatch(string reason)
     {
         return new(
-            StudentId: new(-1),
+            StudentId: LocalStudentId.Null,
             Score: 0,
+            Reason: reason);
+    }
+    public static StudentMatchResult LowScore(
+        string reason,
+        double score)
+    {
+        return new(
+            StudentId: LocalStudentId.Null,
+            Score: score,
             Reason: reason);
     }
 }
@@ -40,27 +50,18 @@ public sealed class StudentNameMatcher
     public const double MinimumClearScore = 82;
     public const double MinimumScoreGap = 8;
 
-    private readonly IReadOnlyList<StudentNameAlias> _aliases;
+    private readonly List<StudentNameAlias> _aliases = new();
 
-    private StudentNameMatcher(IReadOnlyList<StudentNameAlias> aliases)
+    public void AddFrom(LocalStudentCollection students)
     {
-        _aliases = aliases;
-    }
-
-    public static StudentNameMatcher CreateWorkbookMatcher(LocalStudentCollection students)
-    {
-        var aliases = new List<StudentNameAlias>();
         foreach (var studentId in students.Ids)
         {
             var student = students[studentId];
             AddAlias(
-                aliases: aliases,
                 studentId: studentId,
                 displayName: student.DisplayName,
                 isWorkbookName: true);
         }
-
-        return new(aliases);
     }
 
     public static StudentNameMatcher CreatePackageMatcher(LocalStudentCollection students)
@@ -96,13 +97,15 @@ public sealed class StudentNameMatcher
     }
 
     public StudentMatchResult Match(
-        string rawName,
+        Name name,
         NameMatchScope scope)
     {
-        var query = NameNormalizer.Normalize(rawName);
+        string nameStr = name.ToString();
+
+        var query = NameNormalizer.Normalize(nameStr);
         if (!query.IsValid)
         {
-            return StudentMatchResult.NoMatch($"invalid OCR name '{rawName}'");
+            return StudentMatchResult.NoMatch("invalid OCR name");
         }
 
         var candidateScores = new Dictionary<LocalStudentId, (double Score, string Alias)>();
@@ -130,12 +133,12 @@ public sealed class StudentNameMatcher
 
         if (candidateCount == 0)
         {
-            return StudentMatchResult.NoMatch($"no candidate names for scope {scope}");
+            return StudentMatchResult.NoMatch($"no candidate names for scope");
         }
 
         if (candidateScores.Count == 0)
         {
-            return StudentMatchResult.NoMatch($"no name match for '{rawName}'");
+            return StudentMatchResult.NoMatch($"no name match");
         }
 
         var ordered = candidateScores
@@ -145,14 +148,15 @@ public sealed class StudentNameMatcher
         var secondScore = ordered.Length > 1 ? ordered[1].Value.Score : 0;
         if (best.Value.Score < MinimumClearScore)
         {
-            return StudentMatchResult.NoMatch(
-                $"low confidence for '{rawName}' score={best.Value.Score:0.##}");
+            return StudentMatchResult.LowScore(
+                $"low confidence score",
+                best.Value.Score);
         }
 
         if (secondScore > 0 && best.Value.Score - secondScore < MinimumScoreGap)
         {
             return StudentMatchResult.NoMatch(
-                $"ambiguous name '{rawName}' best={best.Value.Score:0.##}, second={secondScore:0.##}");
+                $"ambiguous name best={best.Value.Score:0.##}, second={secondScore:0.##}");
         }
 
         return StudentMatchResult.Match(
@@ -176,8 +180,7 @@ public sealed class StudentNameMatcher
         };
     }
 
-    private static void AddAlias(
-        List<StudentNameAlias> aliases,
+    private void AddAlias(
         LocalStudentId studentId,
         string displayName,
         bool isWorkbookName)
@@ -188,14 +191,14 @@ public sealed class StudentNameMatcher
             return;
         }
 
-        if (aliases.Any(x =>
-                x.StudentId == studentId
-                && x.Normalized.Ordered == normalized.Ordered))
+        if (_aliases.Any(x =>
+            x.StudentId == studentId
+            && x.Normalized.Ordered == normalized.Ordered))
         {
             return;
         }
 
-        aliases.Add(new(
+        _aliases.Add(new(
             StudentId: studentId,
             DisplayName: displayName,
             Normalized: normalized,
