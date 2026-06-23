@@ -1,20 +1,52 @@
 using Common;
 using DocumentDatabase;
 using ScheduleLib;
-using ThesisReview.Common;
+using ThesisReview;
 
 public readonly record struct SplitImage(
     DocumentId ImageId,
     DocumentId SourceDocumentId);
 
-public sealed class ScannedPdfImageSplitter(RelatedDocuments relatedDocuments)
+public interface IWriteDocumentDependencies
+{
+    internal void SetDependency(
+        DocumentId dependency,
+        DocumentId dependent);
+}
+
+public struct DocumentDependencyBuilder(
+    DocumentId _id,
+    IWriteDocumentDependencies _impl)
+{
+    public void DependsOn(DocumentId dependency)
+    {
+        _impl.SetDependency(
+            dependency: dependency,
+            dependent: _id);
+    }
+}
+
+public static class WriteDocumentDependenciesExtensions
+{
+    extension (IWriteDocumentDependencies self)
+    {
+        public DocumentDependencyBuilder Document(DocumentId id) => new(id, self);
+    }
+}
+
+public interface IReadDocumentDependencies
+{
+}
+
+public sealed class ScannedPdfImageSplitter(
+    IWriteDocumentDependencies dependencies)
 {
     private const float PdfImagePageScale = 4.27f;
     private readonly object _gate = new();
 
     public async Task<List<SplitImage>> SplitToImages(
         TaskExecutionContext context,
-        DocumentIdsParameter scannedPdfIds,
+        DocumentBatch scannedPdfIds,
         BasePathId outputBasePathId)
     {
         var result = new List<SplitImage>();
@@ -41,7 +73,11 @@ public sealed class ScannedPdfImageSplitter(RelatedDocuments relatedDocuments)
                         DocumentFormat = DocumentFormat1.Png,
                         FilePath = new(imageFilePath),
                     }, out imageDoc);
-                    relatedDocuments.Add(sourcePdfId, imageDoc.Id);
+
+                    dependencies
+                        .Document(imageDoc.Id)
+                        .DependsOn(sourcePdfId);
+
                     result.Add(new(
                         ImageId: imageDoc.Id,
                         SourceDocumentId: sourcePdfId));

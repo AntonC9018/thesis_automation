@@ -260,7 +260,7 @@ public sealed class ClassifiedPageStudentAssignmentService(
             return;
         }
 
-        if (!ThesisPackage.TryMapBucket(page.Classification, out _))
+        if (!ScannedThesisDocumentsPackage.TryMapBucket(page.Classification, out _))
         {
             Console.WriteLine(
                 $"Student match result: image {db.Get(page.ImageId).FilePath}: " +

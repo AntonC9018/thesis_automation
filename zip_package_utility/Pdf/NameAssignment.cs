@@ -1,6 +1,8 @@
 using DocumentDatabase;
 using Microsoft.Extensions.DependencyInjection;
 using ScheduleLib.Core.Services;
+using ScheduleLib.Helper.Parsing;
+using ScheduleLib.Parsing;
 using ScheduleLib.Theses.Parsing;
 
 namespace ThesisReview;
@@ -9,8 +11,9 @@ public readonly record struct ThesisAssignment(
     DocumentId Document,
     LocalThesisId Thesis);
 
-public sealed class ThesisToDocumentAssignmentHandler(
-    [param: FromKeyedServices(NameMappingKeys.Student)] INameRemapper _nameRemapper)
+public readonly record struct ThesisToDocumentAssigner(
+    TaskExecutionContext _context,
+    INameRemapper _nameRemapper)
 {
     public IEnumerable<ThesisAssignment> Assign(
         TaskExecutionContext context,
@@ -106,4 +109,16 @@ public sealed class ThesisToDocumentAssignmentHandler(
         }
         return parsedName;
     }
+}
+
+public sealed class ThesisToDocumentAssignerFactory(
+    [param: FromKeyedServices(NameMappingKeys.Student)] INameRemapper _nameRemapper)
+{
+    public ThesisToDocumentAssigner Load(TaskExecutionContext context)
+    {
+        // possibly processes context.Uni into a useful lookup
+        // possibly precompute a structure for matching the names
+        return new(context, _nameRemapper);
+    }
+
 }

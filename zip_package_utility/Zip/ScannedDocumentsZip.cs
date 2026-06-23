@@ -13,19 +13,18 @@ public enum ScannedThesisDocumentType
     Formular,
 }
 
-public sealed class ThesisPackage(LocalThesisId thesisId)
+public sealed class ScannedThesisDocumentsPackage
 {
-    public LocalThesisId ThesisId { get; } = thesisId;
-    public OptionalDocumentId OriginalThesisPdfId { get; set; } = OptionalDocumentId.Null;
-    public TitlePages OriginalTitlePages { get; } = new();
-    public OneForEachEnumMemberArray<ScannedThesisDocumentType, List<ClassifiedPageInfo>> Buckets { get; } =
-        CreateBuckets();
+    public required LocalThesisId ThesisId { get; init; }
+    public required DocumentId OriginalThesisPdfId { get; init; }
+    public required TitlePages OriginalTitlePages { get; init; }
+    public required OneForEachEnumMemberArray<ScannedThesisDocumentType, List<ClassifiedPageInfo>> Buckets { get; } = CreateBuckets();
 
-    public static ThesisPackage Create(
+    public static ScannedThesisDocumentsPackage Create(
         LocalThesisId thesisId,
         ThesisDocumentAssignments assignments)
     {
-        var package = new ThesisPackage(thesisId);
+        var package = new ScannedThesisDocumentsPackage(thesisId);
         if (assignments.TryGetOriginalThesisPdf(thesisId, out var originalThesisPdf))
         {
             package.OriginalThesisPdfId = originalThesisPdf.DocumentId;

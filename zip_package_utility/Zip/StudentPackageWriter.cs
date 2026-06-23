@@ -14,17 +14,12 @@ public readonly record struct PackageWriteResult(
     OptionalDocumentId PackageDocumentId,
     string? SkipReason);
 
-public sealed class PackageWriter(
-    IDocumentDb db,
-    RelatedDocuments relatedDocuments,
-    RelatedPaths relatedPaths,
-    PackageThesisLookup packageThesisLookup)
+public sealed class PackageWriter
 {
     private const float PdfImagePageScale = 4.27f;
 
     public async Task<IReadOnlyList<PackageWriteResult>> WritePackages(
-        ThesisWorkbookDomain workbook,
-        PackageCollection packages,
+        IEnumerable<ScannedThesisDocumentsPackage> packages,
         BasePathId outputBasePathId,
         CancellationToken cancellationToken)
     {
@@ -136,7 +131,7 @@ public sealed class PackageWriter(
 
     private void RegisterPackageRelations(
         DocumentId packageId,
-        ThesisPackage package,
+        ScannedThesisDocumentsPackage package,
         BasePathId outputBasePathId)
     {
         var originalThesisPdfId = package.OriginalThesisPdfId.Id;
@@ -161,7 +156,7 @@ public sealed class PackageWriter(
         }
     }
 
-    private static string? GetPackageSkipReason(ThesisPackage package)
+    private static string? GetPackageSkipReason(ScannedThesisDocumentsPackage package)
     {
         if (!package.OriginalThesisPdfId.HasValue)
         {
@@ -197,7 +192,7 @@ public sealed class PackageWriter(
 
     private async Task WriteThesisPdf(
         LocalStudent student,
-        ThesisPackage package,
+        ScannedThesisDocumentsPackage package,
         Stream output,
         CancellationToken cancellationToken)
     {

@@ -1,8 +1,3 @@
-using System.Diagnostics;
-using System.Text.Encodings.Web;
-using System.Text.Json;
-using System.Text.Json.Serialization;
-using System.Text.Unicode;
 using CommandDotNet;
 using Common;
 using DocumentDatabase;
@@ -12,8 +7,6 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using ScheduleLib;
 using ScheduleLib.Core.Services;
-using ScheduleLib.Helper.Parsing;
-using ScheduleLib.Parsing;
 using ScheduleLib.Theses.Parsing;
 using ThesisReview;
 using ThesisReview.Cli;
@@ -145,18 +138,31 @@ sealed class CliApp
 
     public async Task PackUpZips(
         TaskExecutionContext context,
-        PackUpZipsArguments packArgs,
+        DocumentImporter importer,
         ScannedPdfImageSplitter pdfToImageSplitter,
         ScannedThesisDocumentClassifier imageClassifier,
-        ThesisToDocumentAssignmentHandler assignmentHandler,
+        ThesisToDocumentAssignerFactory assignerFactory,
         PackageWriter packageWriter)
     {
-        var thesisPdfIds = context.ImportRecursive(
-            packArgs.ThesisPdfPaths,
-            BasePathTag.ThesisPdf);
-        var scannedPdfs = context.ImportRecursive(
-            packArgs.ScannedPdfPaths,
-            BasePathTag.ScannedPdf);
+        var ret = await importer.Import(
+            context,
+            [
+                DocumentType.ThesisPdf, 
+                DocumentType.ScannedPdf,
+                DocumentType.ScannedImage,
+                DocumentType.ZipPackage,
+            ]);
+        var thesisPdfIds = await context.Import([DocumentType.ThesisPdf, );
+        var allScannedPdfs = await context.Import(DocumentType.ScannedPdf);
+
+        // All of these need to be resolved through the context
+        // to have the transaction propagate to them.
+        var scannedPdfsService = context.DataSet<ScannedPdfsService>();
+        // This does a merge in the db, sets the deleted documents to deleted (doesn't remove),
+        // updates last changed, adds new documents.
+        var updatedScannedPdfs = await scannedPdfsService.Update(
+            actualDocuments: allScannedPdfs);
+
         var scannedImagesBasePathId = context.Documents.EnsureOutputBasePath(
             packArgs.ScannedPngsPath,
             tag: BasePathTag.ScannedImage,
@@ -167,44 +173,61 @@ sealed class CliApp
             clean: false);
 
         // Must exclude documents with errors.
-        var splitImages = await pdfToImageSplitter.SplitToImages(
+        var newSplitImages = await pdfToImageSplitter.SplitToImages(
             context,
-            new(scannedPdfs),
+            updatedScannedPdfs,
             scannedImagesBasePathId);
 
         // Must exclude documents with classification errors.
         var classifiedImages = await imageClassifier.Classify(
             context,
             splitImages);
+        context.DataSet<ClassifiedImagesRepo>().Add(classifiedImages);
 
         // Must exclude documents with classification errors.
         var thesisPdfs = await GetThesisPdfInfos(
             context,
             new(thesisPdfIds));
+        context.DataSet<ThesisClassificationRepo>().Add(thesisPdf);
 
         // Load student data for future assignment.
-        var assignments = assignmentHandler.Load(context);
+        var assigner = assignerFactory.Load(context);
         // ThesisPdf -> Thesis
-        var assignedTheses = assignmentHandler.Assign(context, thesisPdfs);
+        var assignedTheses = assigner.Assign(thesisPdfs);
         // ScannedImage -> Thesis
-        var assignedImages = assignmentHandler.Assign(context, classifiedImages);
+        var assignedImages = assigner.Assign(classifiedImages);
 
-        var packagesBuilder = new PackagesBuilder(context);
-        packagesBuilder.Add(assignedTheses);
-        packagesBuilder.Add(assignedImages);
+        var packagesBuilder = PackageCollection.CreateBuilder(context);
+        packagesBuilder.AddThesisPdfs(assignedTheses);
+        packagesBuilder.AddScannedImages(assignedImages);
         // Incomplete packages are not output.
         var packages = packagesBuilder.Build();
 
+        // In the end, we end up with only clean packages that have all documents without errors output.
         var packageResults = await packageWriter.WritePackages(
             context,
             packages: packages,
             outputBasePathId: packageOutputBasePathId);
+
+        // For now, log errors as the very last step.
+        // This can be later changed to flushing the errors after each operation
+        // by configuring the handler used to add errors (called IErrorAdder currently).
+        {
+            ErrorPresenter presenter = new();
+            presenter.SetFallback(err =>
+            {
+                return $"{err.GetType().Name}: {err}";
+            });
+            // TODO: Have better display of all the errors.
+            presenter.Handle(context.Errors.UnderlyingErrorSink, Console.Error);
+        }
+
         return;
     }
 
     private static async ValueTask<List<ClassifiedThesisPdfInfo>> GetThesisPdfInfos(
         TaskExecutionContext context,
-        DocumentIdsParameter thesisPdfIds)
+        DocumentBatch thesisPdfIds)
     {
         var result = new List<ClassifiedThesisPdfInfo>();
         foreach (var docId in thesisPdfIds)
@@ -256,24 +279,6 @@ sealed class ClassifyDocumentsArguments : IArgumentModel
 {
     [Option("ScannedImagesPath")]
     public required string ScannedImagesPath { get; set; }
-}
-
-sealed class PackUpZipsArguments : IArgumentModel
-{
-    [Option("ThesisPdfPaths")]
-    public required List<string> ThesisPdfPaths { get; set; }
-
-    [Option("ScannedPdfPaths")]
-    public required List<string> ScannedPdfPaths { get; set; }
-
-    [Option("ScannedPngPaths")]
-    public required string ScannedPngsPath { get; set; }
-
-    [Option("OutputDir")]
-    public required string OutputDir { get; set; }
-
-    [Option("ThesisExcelPath")]
-    public required string ThesisExcelPath { get; set; }
 }
 
 public sealed class StudentNameRemapper : INameRemapper

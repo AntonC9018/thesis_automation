@@ -1,10 +1,19 @@
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
+using ScheduleLib.Helper;
 
 namespace DocumentDatabase;
 
-public readonly record struct DocumentId(int Value);
+public readonly record struct DocumentId(int Value) : IComparable<DocumentId>
+{
+    public int CompareTo(DocumentId other)
+    {
+        return Value - other.Value;
+    }
+}
+
 public readonly record struct BasePathId(int Value)
 {
     public bool HasValue => Value >= 0;
@@ -54,19 +63,86 @@ public readonly struct BasePathAccessor(BasePathId _id, BasePathData _data)
     public readonly BasePathTag Tag => _data.Tag;
 }
 
-public enum BasePathTag
+public enum DocumentType
 {
-    None,
+    None = -1,
     ScannedPdf,
     ScannedImage,
     ThesisPdf,
     Aviz,
     Formular,
+    AntiplagiatReport,
+    ZipPackage,
+}
+
+public enum BasePathTag
+{
+    None = -1,
+    ScannedPdf = DocumentType.ScannedPdf,
+    ScannedImage = DocumentType.ScannedImage,
+    ThesisPdf = DocumentType.ThesisPdf,
+    Aviz = DocumentType.Aviz,
+    Formular = DocumentType.Formular,
+    AntiplagiatReports = DocumentType.AntiplagiatReport,
+    ZipPackage = DocumentType.ZipPackage,
+    Reserved1,
+    AfterDocumentType = Reserved1,
+    Reserved2,
+    Reserved3,
+    Reserved4,
+    Reserved5,
+    Reserved6,
+    Reserved7,
+    Reserved8,
+    Reserved9,
+    Reserved10,
+    Reserved11,
+    Reserved12,
+    Reserved13,
+    Reserved14,
+    Reserved15,
+    Reserved16,
     Mixed,
-    AntiplagiatReports,
     Service,
     Temp,
-    ZipPackage,
+}
+
+public static class DocumentTypeHelper
+{
+    public static BasePathTag AsBasePathTag(this DocumentType dt)
+    {
+        return (BasePathTag) dt;
+    }
+
+    public static EnumBitArray<BasePathTag> PossibleBasePathTags(this EnumBitArray<DocumentType> dt)
+    {
+        var ret = new EnumBitArray<BasePathTag>();
+        if (dt.IsEmpty)
+        {
+            return ret;
+        }
+        ret = ret.UnionWith(new(dt.AsUnsized()));
+        ret.Set(BasePathTag.Mixed);
+        return ret;
+    }
+
+    public static EnumBitArray<DocumentType> PossibleDocumentTypes(this BasePathTag tag)
+    {
+        var ret = new EnumBitArray<DocumentType>();
+        if (tag == BasePathTag.None)
+        {
+            return ret;
+        }
+        if (tag >= 0 && tag < BasePathTag.AfterDocumentType)
+        {
+            ret.Set((DocumentType) tag);
+        }
+        else if (tag == BasePathTag.Mixed)
+        {
+            ret = EnumBitArray<DocumentType>.AllSet;
+        }
+        return ret;
+    }
 }
 
 public struct BasePathData
@@ -74,11 +150,60 @@ public struct BasePathData
     public required BasePath BasePath { get; init; }
     public BasePathTag Tag { get; init; }
 
+    public readonly bool HasValue => BasePath.HasValue && Tag != BasePathTag.None;
+
     public static BasePathData Null => new()
     {
         BasePath = BasePath.Null,
         Tag = BasePathTag.None,
     };
+}
+
+public readonly struct Reserved<T>
+{
+    static Reserved()
+    {
+        if (Marshal.SizeOf<T>() != sizeof(int))
+        {
+            throw new InvalidOperationException("Must be an int or a wrapped int");
+        }
+    }
+
+    private readonly T _first;
+    private readonly int _count;
+
+    internal Reserved(T first, int count)
+    {
+        _first = first;
+        _count = count;
+    }
+
+    public struct Enumerator(Reserved<T> _self)
+    {
+        private int _offset = -1;
+
+        public bool MoveNext()
+        {
+            _offset++;
+            if (_offset == _self._count)
+            {
+                return false;
+            }
+            return true;
+        }
+
+        public DocumentId Current
+        {
+            get
+            {
+                var c = _self._first;
+                var val = Unsafe.As<T, int>(ref c);
+                return new(val + _offset);
+            }
+        }
+    }
+
+    public Enumerator GetEnumerator() => new Enumerator(this);
 }
 
 public sealed class DocumentDb : IDocumentDb, IAsyncDisposable
@@ -91,6 +216,30 @@ public sealed class DocumentDb : IDocumentDb, IAsyncDisposable
     internal ref DocumentData GetTempDataRef(DocumentId id)
     {
         return ref CollectionsMarshal.AsSpan(_documents)[id.Value];
+    }
+
+    private static Reserved<T> Reserve<T, V>(
+        List<V> storage, 
+        V defaultValue,
+        int count)
+    {
+        var start = storage.Count;
+        CollectionsMarshal.SetCount(storage, start + count);
+        for (int i = start; i < start + count; i++)
+        {
+            storage[i] = defaultValue;
+        }
+        T startWrapped = Unsafe.As<int, T>(ref start);
+        return new(startWrapped, count);
+    }
+
+    public Reserved<DocumentId> ReserveDocuments(int count)
+    {
+        return Reserve<DocumentId, DocumentData>(_documents, default, count);
+    }
+    public Reserved<BasePathId> ReserveBasePaths(int count)
+    {
+        return Reserve<BasePathId, BasePathData>(_basePaths, BasePathData.Null, count);
     }
 
     public BasePathAccessor GetBasePath(BasePathId id)
@@ -114,11 +263,25 @@ public sealed class DocumentDb : IDocumentDb, IAsyncDisposable
         return new(id, this);
     }
 
+    // TODO: convert into struct enumerators
     public IEnumerable<DocumentAccessor> GetDocuments()
     {
         for (var i = 0; i < _documents.Count; i++)
         {
-            yield return Get(new(i));
+            if (_documents[i].Data.HasValue)
+            {
+                yield return Get(new(i));
+            }
+        }
+    }
+    public IEnumerable<BasePathAccessor> GetBasePaths()
+    {
+        for (var i = 0; i < _basePaths.Count; i++)
+        {
+            if (_basePaths[i].HasValue)
+            {
+                yield return GetBasePath(new(i));
+            }
         }
     }
     
@@ -134,6 +297,13 @@ public sealed class DocumentDb : IDocumentDb, IAsyncDisposable
     public async ValueTask DisposeAsync()
     {
     }
+
+    public void InitializeDocument(DocumentId id, RequiredDocumentData data)
+    {
+        ref var d = ref GetTempDataRef(id);
+        Debug.Assert(!d.Data.HasValue);
+        d = new(data);
+    }
 }
 
 public readonly record struct FullFilePath(
@@ -145,6 +315,8 @@ public readonly record struct FullFilePath(
 public readonly record struct FilePath(
     string Value)
 {
+    public bool HasValue => Value != null;
+
     public FilePath SetExtension(DocumentFormat format)
     {
         var span = Value.AsSpan();
@@ -187,6 +359,23 @@ public readonly record struct DocumentFormat(string Extension)
         return destination.TryWrite(provider, $"{Extension}", out charsWritten);
     }
 
+    public bool Equals(DocumentFormat other)
+    {
+        return string.Equals(Extension, other.Extension, StringComparison.OrdinalIgnoreCase);
+    }
+    public override int GetHashCode()
+    {
+        return Extension.GetHashCode(StringComparison.OrdinalIgnoreCase);
+    }
+
+    public static DocumentFormat InferFromFilePath(ReadOnlySpan<char> file)
+    {
+        var dotext = Path.GetExtension(file);
+        var ext = dotext[1 ..];
+        // TODO: May want to use a pool
+        return new(ext.ToString());
+    }
+
     public static DocumentFormat Pdf => new("pdf");
     public static DocumentFormat Docx => new("docx");
     public static DocumentFormat Png => new("png");
@@ -196,8 +385,11 @@ public readonly record struct DocumentFormat(string Extension)
 public struct RequiredDocumentData()
 {
     public BasePathId BasePath { get; init; } = BasePathId.None;
+    public required DocumentType DocumentType { get; init; }
     public required FilePath FilePath { get; init; }
     public required DocumentFormat DocumentFormat { get; init; }
+
+    public bool HasValue => FilePath.HasValue;
 }
 
 internal struct DocumentData : IAsyncDisposable
@@ -278,6 +470,14 @@ public readonly record struct DocumentAccessor
         {
             var bp = Database.GetBasePath(BasePathId);
             return bp;
+        }
+    }
+
+    public DocumentType DocumentType
+    {
+        get
+        {
+            return Data.Data.DocumentType;
         }
     }
 }

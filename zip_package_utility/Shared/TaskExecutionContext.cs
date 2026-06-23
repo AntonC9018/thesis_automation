@@ -11,6 +11,9 @@ public sealed class BaseExecutionContext
     public required EventsAbstraction Events { get; init; }
 }
 
+// TODO: 
+// Gather more evidence and think about these 2 abstractions.
+// Maybe there is a good way to unite them / use the same building blocks for them.
 public readonly record struct EventsAbstraction : IExecutionEvents
 {
     // Logs are pushed to here.
@@ -56,6 +59,16 @@ public sealed class TaskExecutionContext
     public CancellationToken CancellationToken => Base.CancellationToken;
     public ErrorsAbstraction Errors => Base.Errors;
     public EventsAbstraction Events => Base.Events;
+    
+    // At the start, take snapshot of the db.
+    // Then on commit it's going to see what was added or changed and update the db with that.
+    // This should somehow consider all services.
+    public Task Flush() => Task.CompletedTask;
+
+    // Get or add the given data set.
+    public T DataSet<T>()
+    {
+    }
 }
 
 public interface IErrorAdder

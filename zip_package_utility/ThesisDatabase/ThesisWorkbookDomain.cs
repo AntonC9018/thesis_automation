@@ -244,11 +244,11 @@ public sealed class LocalThesisCollection
 
 public sealed class PackageCollection
 {
-    private readonly List<ThesisPackage> _packages = new();
+    private readonly List<ScannedThesisDocumentsPackage> _packages = new();
 
     public int Count => _packages.Count;
 
-    public ThesisPackage this[PackageId id]
+    public ScannedThesisDocumentsPackage this[PackageId id]
     {
         get
         {
@@ -258,11 +258,16 @@ public sealed class PackageCollection
         }
     }
 
-    public PackageId Add(ThesisPackage package)
+    public PackageId Add(ScannedThesisDocumentsPackage package)
     {
         var id = new PackageId(_packages.Count);
         _packages.Add(package);
         return id;
+    }
+
+    internal static object CreateBuilder(TaskExecutionContext context)
+    {
+        throw new NotImplementedException();
     }
 
     public IEnumerable<PackageId> Ids
@@ -275,6 +280,12 @@ public sealed class PackageCollection
             }
         }
     }
+}
+
+public sealed class PackageCollectionBuilder(
+    TaskExecutionContext _context)
+{
+    public void Add()
 }
 
 public readonly record struct ClassifiedThesisPdfInfo(

@@ -1,7 +1,9 @@
 using System.Diagnostics;
 using DocumentDatabase;
 
-public readonly record struct DocumentIdsParameter(IEnumerable<DocumentId> Ids)
+namespace ThesisReview;
+
+public readonly record struct DocumentBatch(IEnumerable<DocumentId> Ids)
 {
     public IEnumerator<DocumentId> GetEnumerator()
     {

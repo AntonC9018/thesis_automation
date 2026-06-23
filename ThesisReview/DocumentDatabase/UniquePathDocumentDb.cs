@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Runtime.InteropServices;
 
 namespace DocumentDatabase;
@@ -40,18 +41,20 @@ public static class DocumentDbExtensions
     }
 }
 
+public readonly record struct DocumentIdentity(
+    BasePathId BasePath,
+    FilePath FilePath);
+
 public sealed class UniquePathDocumentDb(DocumentDb _impl) : IDocumentDb
 {
-    private readonly Dictionary<DocumentPathKey, DocumentId> _documentByPath = new();
+    private readonly Dictionary<DocumentIdentity, DocumentId> _documentByPath = new();
     private readonly Dictionary<BasePath, BasePathId> _basePaths = new();
 
     public DocumentDb Source => _impl;
 
-    public DocumentAccessor? GetByFilePath(
-        BasePathId basePath,
-        FilePath path)
+    public DocumentAccessor? GetByFilePath(DocumentIdentity identity)
     {
-        if (_documentByPath.TryGetValue(new(basePath, path), out var id))
+        if (_documentByPath.TryGetValue(identity, out var id))
         {
             var ret = Source.Get(id);
             return ret;
@@ -59,7 +62,7 @@ public sealed class UniquePathDocumentDb(DocumentDb _impl) : IDocumentDb
         return null;
     }
 
-    public bool TryAddDocument(RequiredDocumentData data, out DocumentAccessor doc)
+    public bool TryAddDocument(in RequiredDocumentData data, out DocumentAccessor doc)
     {
         ref var id = ref CollectionsMarshal.GetValueRefOrAddDefault(
             _documentByPath,
@@ -109,7 +112,3 @@ public sealed class UniquePathDocumentDb(DocumentDb _impl) : IDocumentDb
         }
     }
 }
-
-public readonly record struct DocumentPathKey(
-    BasePathId BasePath,
-    FilePath FilePath);

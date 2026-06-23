@@ -1299,7 +1299,6 @@ public readonly record struct ClassifiedThesisDocumentImage(
     DocumentId Id,
     ExtractedThesisDocumentInfo Classification);
 
-
 public sealed class ScannedThesisDocumentClassifier(
     LimitedPool<ScannedThesisDocumentsRecognizer> pool)
 {
@@ -1307,7 +1306,7 @@ public sealed class ScannedThesisDocumentClassifier(
         ExtractedThesisDocumentInfo Info,
         SplitImage Image);
 
-    public async Task<IEnumerable<ClassifiedThesisDocumentImage>> Classify(
+    public async Task<List<ClassifiedThesisDocumentImage>> Classify(
         TaskExecutionContext context,
         List<SplitImage> images)
     {
@@ -1328,7 +1327,7 @@ public sealed class ScannedThesisDocumentClassifier(
             .SelectMany(x => InferDeclarationStudents(x))
             .Select(x => new ClassifiedThesisDocumentImage(x.Image.ImageId, x.Info));
 
-        return withInferredStudent;
+        return withInferredStudent.ToList();
     }
 
     private static IEnumerable<ImageData> InferDeclarationStudents(
