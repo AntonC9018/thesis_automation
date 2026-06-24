@@ -94,8 +94,6 @@ public class DataSetFactory(
     Type[] _additionalServiceTypes,
     Type _implementationType)
 {
-    public virtual object Create(IServiceProvider sp) => 
-        ActivatorUtilities.CreateInstance(sp, ImplementationType);
     public Type[] AdditionalServiceTypes { get; } = _additionalServiceTypes;
     public Type ImplementationType { get; } = _implementationType;
 }
@@ -124,12 +122,14 @@ internal sealed class WrappedServiceProvider(
     // TODO: Proper scope support.
     // This is actually wrong, it should get the current one, because the scopes might nest.
     // We don't want this to reference services from a subscope.
+    // Need to store the scope of the service as well and when a scope is pushed, have the storage updated.
     IServiceProvider _fallback,
     DataSetFactoryRegistry _factories) 
 
-    : IServiceProvider, IAsyncDisposable
+    : IServiceProvider
 {
-    private readonly Dictionary<Type, object> _services = new();
+    private readonly Dictionary<Type, object> _specialServices = new();
+    public IEnumerable<object> ResolvedSpecialServices => _specialServices.Values;
 
     public T GetRequiredSpecialService<T>()
         where T : class
@@ -150,12 +150,12 @@ internal sealed class WrappedServiceProvider(
             return null;
         }
         var implType = factory.ImplementationType;
-        if (_services.TryGetValue(implType, out var service))
+        if (_specialServices.TryGetValue(implType, out var service))
         {
             return service;
         }
-        service = factory.Create(this);
-        _services[implType] = service;
+        service = _fallback.GetRequiredService(implType);
+        _specialServices[implType] = service;
         return service;
     }
 
@@ -168,21 +168,6 @@ internal sealed class WrappedServiceProvider(
 
         var ret = _fallback.GetRequiredService(serviceType);
         return ret;
-    }
-
-    public async ValueTask DisposeAsync()
-    {
-        foreach (var service in _services)
-        {
-            if (service.Value is IAsyncDisposable ad)
-            {
-                await ad.DisposeAsync();
-            }
-            else if (service.Value is IDisposable d)
-            {
-                d.Dispose();
-            }
-        }
     }
 }
 
