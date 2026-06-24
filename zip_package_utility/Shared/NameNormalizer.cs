@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
 using ScheduleLib;
+using ScheduleLib.Parsing;
 
 namespace ThesisReview;
 
@@ -17,6 +18,16 @@ public readonly record struct NormalizedName(
     string[] Tokens)
 {
     public bool IsValid => Tokens.Length >= 2;
+
+    public bool Equals(NormalizedName other)
+    {
+        return Ordered.Equals(other.Ordered);
+    }
+
+    public override int GetHashCode()
+    {
+        return Ordered.GetHashCode();
+    }
 }
 
 public static class NameNormalizer
@@ -26,8 +37,11 @@ public static class NameNormalizer
         return value.Any(c => c is >= '\u0400' and <= '\u052F');
     }
 
-    public static NormalizedName Normalize(string value)
+    // TODO: The name information is useful, actually, it should be preserved.
+    public static NormalizedName Normalize(Name name)
     {
+        var value = name.ToString();
+
         var script = ContainsCyrillic(value)
             ? NameScript.Cyrillic
             : NameScript.Latin;

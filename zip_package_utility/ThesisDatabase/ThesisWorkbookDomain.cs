@@ -34,8 +34,6 @@ public sealed class LocalStudent(Name name)
     public List<string> LatinAliases { get; } = [name.ToString()];
     public List<string> CyrillicAliases { get; } = [];
 
-    public string DisplayName => Name.ToString();
-
     public void AddAliasesFromTitlePages(TitlePages titlePages)
     {
         AddAliasFromTitlePage(titlePages[WrittenThesisLanguage.Ro]);
@@ -142,7 +140,6 @@ public sealed class LocalStudentCollection
             }
         }
     }
-
     public IEnumerable<LocalStudent> Values => _students;
 }
 
@@ -176,6 +173,15 @@ public sealed class LocalTeacherCollection
         _teacherByName.Add(key, id);
         return id;
     }
+}
+
+public readonly struct StudentTheses(List<LocalThesisId>? _values)
+{
+    public bool IsSingle => _values?.Count == 1;
+    public LocalThesisId GetSingle() => 
+        _values?.Single() ?? throw new InvalidOperationException("More than 1");
+    public int Count => _values?.Count ?? 0;
+    public LocalThesisId[] ToArray() => _values?.ToArray() ?? [];
 }
 
 public sealed class LocalThesisCollection
@@ -219,26 +225,11 @@ public sealed class LocalThesisCollection
         }
     }
 
-    public IReadOnlyList<LocalThesisId> FindByStudent(LocalStudentId studentId)
+    public StudentTheses FindByStudent(LocalStudentId studentId)
     {
-        return _thesesByStudent.TryGetValue(studentId, out var thesisIds)
+        return new(_thesesByStudent.TryGetValue(studentId, out var thesisIds)
             ? thesisIds
-            : [];
-    }
-
-    public bool TryGetSingleByStudent(
-        LocalStudentId studentId,
-        out LocalThesisId thesisId)
-    {
-        var thesisIds = FindByStudent(studentId);
-        if (thesisIds.Count == 1)
-        {
-            thesisId = thesisIds[0];
-            return true;
-        }
-
-        thesisId = LocalThesisId.Null;
-        return false;
+            : null);
     }
 }
 

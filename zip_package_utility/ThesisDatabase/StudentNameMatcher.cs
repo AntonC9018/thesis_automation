@@ -1,21 +1,46 @@
-using ScheduleLib;
+using System.Collections.Immutable;
 using ScheduleLib.Parsing;
 
 namespace ThesisReview;
 
 public enum NameMatchScope
 {
-    WorkbookLatin,
-    PackageLatin,
-    PackageCyrillic,
+    Latin,
+    Cyrillic,
 }
+
+public enum UnmatchedReason
+{
+    None,
+    InvalidInput,
+    LowScore,
+    NoCandidatesForScore,
+    NoMatches,
+}
+
+public readonly record struct StudentMatchError(
+    double BestScore,
+    double SecondBestScore,
+    UnmatchedReason Reason);
 
 public readonly record struct StudentMatchResult(
     LocalStudentId StudentId,
-    double Score,
-    string? Reason)
+    double BestScore,
+    double SecondBestScore,
+    UnmatchedReason Reason)
 {
-    public bool IsError => Reason != null;
+    public bool IsError => Reason != UnmatchedReason.None;
+    public StudentMatchError GetError()
+    {
+        if (!IsError)
+        {
+            throw new InvalidOperationException("It's not an error, can't extract error!");
+        }
+        return new(
+            BestScore,
+            SecondBestScore,
+            Reason);
+    }
 
     public static StudentMatchResult Match(
         LocalStudentId studentId,
@@ -23,92 +48,116 @@ public readonly record struct StudentMatchResult(
     {
         return new(
             StudentId: studentId,
-            Score: score,
-            Reason: null);
+            BestScore: score,
+            SecondBestScore: 0,
+            Reason: UnmatchedReason.None);
     }
 
-    public static StudentMatchResult NoMatch(string reason)
+    public static StudentMatchResult NoMatch(UnmatchedReason reason)
     {
         return new(
             StudentId: LocalStudentId.Null,
-            Score: 0,
+            BestScore: 0,
+            SecondBestScore: 0,
             Reason: reason);
     }
+
     public static StudentMatchResult LowScore(
-        string reason,
         double score)
     {
         return new(
             StudentId: LocalStudentId.Null,
-            Score: score,
-            Reason: reason);
+            BestScore: score,
+            SecondBestScore: 0,
+            Reason: UnmatchedReason.LowScore);
+    }
+
+    public static StudentMatchResult Ambiguous(
+        double bestScore,
+        double secondBestScore)
+    {
+        return new(
+            StudentId: LocalStudentId.Null,
+            BestScore: bestScore,
+            SecondBestScore: secondBestScore,
+            Reason: UnmatchedReason.LowScore);
     }
 }
 
-public sealed class StudentNameMatcher
+public readonly record struct WorkbookStudentNameBad(LocalStudentId Id)
+{
+}
+
+// TODO:
+// Should probably happen on import, 
+// even though that would mean a matcher needs to exist in the student collection
+public readonly record struct WorkbookStudentDuplicated(
+    LocalStudentId OriginalId,
+    LocalStudentId DuplicateId)
+{
+}
+
+public sealed class StudentNameMatcher(
+    ImmutableArray<StudentNameAlias> _aliases)
 {
     public const double MinimumClearScore = 82;
     public const double MinimumScoreGap = 8;
 
-    private readonly List<StudentNameAlias> _aliases = new();
-
-    public void AddFrom(LocalStudentCollection students)
+    public static StudentNameMatcher Create(
+        TaskExecutionContext context)
     {
+        var builder = ImmutableArray.CreateBuilder<StudentNameAlias>();
+        var students = context.Uni.Students;
         foreach (var studentId in students.Ids)
         {
             var student = students[studentId];
-            AddAlias(
-                studentId: studentId,
-                displayName: student.DisplayName,
-                isWorkbookName: true);
-        }
-    }
 
-    public static StudentNameMatcher CreatePackageMatcher(LocalStudentCollection students)
-    {
-        var aliases = new List<StudentNameAlias>();
-        foreach (var studentId in students.Ids)
-        {
-            var student = students[studentId];
-            AddAlias(
-                aliases: aliases,
-                studentId: studentId,
-                displayName: student.DisplayName,
-                isWorkbookName: true);
-            foreach (var alias in student.LatinAliases)
+            var normalized = NameNormalizer.Normalize(student.Name);
+            if (!normalized.IsValid)
             {
-                AddAlias(
-                    aliases: aliases,
-                    studentId: studentId,
-                    displayName: alias,
-                    isWorkbookName: false);
+                context.Errors.Add(new WorkbookStudentNameBad(studentId));
+                continue;
             }
-            foreach (var alias in student.CyrillicAliases)
-            {
-                AddAlias(
-                    aliases: aliases,
-                    studentId: studentId,
-                    displayName: alias,
-                    isWorkbookName: false);
-            }
-        }
 
-        return new(aliases);
+            LocalStudentId? ExistingWithMatchingName()
+            {
+                foreach (var a in builder)
+                {
+                    if (a.Normalized.Equals(normalized))
+                    {
+                        return a.StudentId;
+                    }
+                }
+                return null;
+            }
+
+            if (ExistingWithMatchingName() is { } existingId)
+            {
+                context.Errors.Add(new WorkbookStudentDuplicated(
+                    existingId,
+                    studentId));
+                continue;
+            }
+
+            builder.Add(new(
+                StudentId: studentId,
+                DisplayName: student.Name,
+                Normalized: normalized));
+        }
     }
 
     public StudentMatchResult Match(
         Name name,
         NameMatchScope scope)
     {
-        string nameStr = name.ToString();
-
-        var query = NameNormalizer.Normalize(nameStr);
+        var query = NameNormalizer.Normalize(name);
         if (!query.IsValid)
         {
-            return StudentMatchResult.NoMatch("invalid OCR name");
+            return StudentMatchResult.NoMatch(UnmatchedReason.InvalidInput);
         }
 
-        var candidateScores = new Dictionary<LocalStudentId, (double Score, string Alias)>();
+        // TODO: Only keep track of 2 top candidates.
+        var candidateScores = new Dictionary<LocalStudentId, (double Score, Name Alias)>();
         var candidateCount = 0;
         foreach (var alias in _aliases)
         {
@@ -133,35 +182,35 @@ public sealed class StudentNameMatcher
 
         if (candidateCount == 0)
         {
-            return StudentMatchResult.NoMatch($"no candidate names for scope");
+            return StudentMatchResult.NoMatch(UnmatchedReason.NoCandidatesForScore);
         }
 
         if (candidateScores.Count == 0)
         {
-            return StudentMatchResult.NoMatch($"no name match");
+            return StudentMatchResult.NoMatch(UnmatchedReason.NoMatches);
         }
 
         var ordered = candidateScores
             .OrderByDescending(x => x.Value.Score)
             .ToArray();
         var best = ordered[0];
+        var bestScore = ordered[0].Value.Score;
         var secondScore = ordered.Length > 1 ? ordered[1].Value.Score : 0;
-        if (best.Value.Score < MinimumClearScore)
+        if (bestScore < MinimumClearScore)
         {
-            return StudentMatchResult.LowScore(
-                $"low confidence score",
-                best.Value.Score);
+            return StudentMatchResult.LowScore(bestScore);
         }
 
-        if (secondScore > 0 && best.Value.Score - secondScore < MinimumScoreGap)
+        if (secondScore > 0 && bestScore - secondScore < MinimumScoreGap)
         {
-            return StudentMatchResult.NoMatch(
-                $"ambiguous name best={best.Value.Score:0.##}, second={secondScore:0.##}");
+            return StudentMatchResult.Ambiguous(
+                bestScore,
+                secondScore);
         }
 
         return StudentMatchResult.Match(
             studentId: best.Key,
-            score: best.Value.Score);
+            score: bestScore);
     }
 
     private static bool IsAliasInScope(
@@ -170,8 +219,6 @@ public sealed class StudentNameMatcher
     {
         return scope switch
         {
-            NameMatchScope.WorkbookLatin =>
-                alias.IsWorkbookName && alias.Normalized.Script == NameScript.Latin,
             NameMatchScope.PackageLatin =>
                 alias.Normalized.Script == NameScript.Latin,
             NameMatchScope.PackageCyrillic =>
@@ -179,35 +226,9 @@ public sealed class StudentNameMatcher
             _ => throw new ArgumentOutOfRangeException(nameof(scope), scope, null),
         };
     }
-
-    private void AddAlias(
-        LocalStudentId studentId,
-        string displayName,
-        bool isWorkbookName)
-    {
-        var normalized = NameNormalizer.Normalize(displayName);
-        if (!normalized.IsValid)
-        {
-            return;
-        }
-
-        if (_aliases.Any(x =>
-            x.StudentId == studentId
-            && x.Normalized.Ordered == normalized.Ordered))
-        {
-            return;
-        }
-
-        _aliases.Add(new(
-            StudentId: studentId,
-            DisplayName: displayName,
-            Normalized: normalized,
-            IsWorkbookName: isWorkbookName));
-    }
 }
 
 public readonly record struct StudentNameAlias(
     LocalStudentId StudentId,
-    string DisplayName,
-    NormalizedName Normalized,
-    bool IsWorkbookName);
+    Name DisplayName,
+    NormalizedName Normalized);

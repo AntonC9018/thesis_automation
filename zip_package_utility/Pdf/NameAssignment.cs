@@ -11,87 +11,93 @@ public readonly record struct ThesisAssignment(
     DocumentId Document,
     LocalThesisId Thesis);
 
-public readonly record struct ThesisToDocumentAssigner(
-    TaskExecutionContext _context,
-    INameRemapper _nameRemapper)
+public readonly record struct ThesisAssignmentResult(
+    List<ThesisAssignment> Items);
+
+public readonly record struct ThesisAssignmentErrorSink(
+    TaskExecutionContext Context,
+    DocumentId ThesisPdfId)
 {
-    public IEnumerable<ThesisAssignment> Assign(
+    public void NoRomanianTitlePage();
+    public void NoAuthor();
+    public void BadAuthorName();
+    public void NotMatched(StudentMatchError matchError);
+    public void MoreThanOneThesis(LocalThesisId[] matchedIds);
+}
+
+// public sealed class NameMatcher(
+//     TaskExecutionContext _context)
+// {
+// }
+
+public sealed class ThesisToDocumentAssigner(
+    [param: FromKeyedServices(NameMappingKeys.Student)] INameRemapper _nameRemapper)
+{
+    public ThesisAssignmentResult Assign(
         TaskExecutionContext context,
+        StudentNameMatcher matcher,
         IEnumerable<ClassifiedThesisPdfInfo> theses)
     {
+        var result = new List<ThesisAssignment>();
+        var uni = context.Uni;
+
         foreach (var thesis in theses)
         {
+            var errorSink = new ThesisAssignmentErrorSink(context, thesis.DocumentId);
+
             var romanianTitlePage = thesis.TitlePages[WrittenThesisLanguage.Ro];
             if (romanianTitlePage is null)
             {
-                // Console.WriteLine(
-                //     $"Student match result: thesis PDF {doc.FilePath}: skipped; Romanian title page was not found.");
+                errorSink.NoRomanianTitlePage();
                 continue;
             }
 
             var author = romanianTitlePage.Author;
             if (author == null)
             {
-                // Console.WriteLine(
-                //     $"Student match result: thesis PDF {doc.FilePath}: skipped; no Latin author was parsed.");
+                errorSink.NoAuthor();
                 continue;
             }
 
             var name = ParseName(author);
             if (name is null)
             {
-                // Console.WriteLine("Name not in correct format");
+                errorSink.BadAuthorName();
                 continue;
             }
 
             name = _nameRemapper.RemapName(name);
 
-            var match = workbookMatcher.Match(
+            var match = matcher.Match(
                 name: name,
-                scope: NameMatchScope.WorkbookLatin);
+                scope: NameMatchScope.Latin);
 
-            var doc = context.Documents.Get(thesis.DocumentId);
-            if (!match.HasValue)
+            if (match.IsError)
             {
-                // Console.WriteLine(
-                //     $"Student match result: thesis PDF {doc.FilePath}: skipped; {match.Reason}");
+                errorSink.NotMatched(match.GetError());
                 continue;
             }
 
-            if (!workbook.Theses.TryGetSingleByStudent(match.StudentId, out var thesisId))
+            var studentTheses = uni.Theses.FindByStudent(match.StudentId);
+            if (!studentTheses.IsSingle)
             {
-                summary.UnmatchedOrAmbiguousDocuments++;
-                var thesisCount = workbook.Theses.FindByStudent(match.StudentId).Count;
-                Console.WriteLine(
-                    $"Student match result: thesis PDF {doc.FilePath}: skipped; " +
-                    $"matched student has {thesisCount} theses.");
+                errorSink.MoreThanOneThesis(studentTheses.ToArray());
                 continue;
             }
 
-            var student = workbook.Students[match.StudentId];
-            if (assignments.TryGetOriginalThesisPdf(thesisId, out var existing)
-                && existing.DocumentId != thesis.DocumentId)
-            {
-                summary.UnmatchedOrAmbiguousDocuments++;
-                Console.WriteLine(
-                    $"Student match result: thesis PDF {doc.FilePath}: skipped; " +
-                    $"thesis for student '{student.DisplayName}' already has thesis PDF {db.Get(existing.DocumentId).FilePath}.");
-                continue;
-            }
+            var x = new ThesisAssignment(thesis.DocumentId, studentTheses.GetSingle());
+            result.Add(x);
 
-            assignments.AssignOriginalThesisPdf(
-                thesisId: thesisId,
-                info: thesis);
-            documentThesisLookup.Set(
-                documentId: thesis.DocumentId,
-                thesisId: thesisId);
-            student.AddAliasesFromTitlePages(thesis.TitlePages);
-            Console.WriteLine(
-                $"Student match result: thesis PDF {doc.FilePath}: " +
-                $"matched '{FormatMatchedAuthor(author, name)}' -> '{student.DisplayName}' " +
-                $"score={match.Score:0.##}");
+            context.Events.Add(Key, (match.BestScore, match.StudentId, x));
         }
+        return new(result);
     }
+
+    public static readonly ExecutionEventKey<(
+            double Score,
+            LocalStudentId StudentId,
+            ThesisAssignment Assignment)> Key 
+        = new("ThesisToDocumentAssignment");
 
     private static Name? ParseName(string rawName)
     {
@@ -109,16 +115,4 @@ public readonly record struct ThesisToDocumentAssigner(
         }
         return parsedName;
     }
-}
-
-public sealed class ThesisToDocumentAssignerFactory(
-    [param: FromKeyedServices(NameMappingKeys.Student)] INameRemapper _nameRemapper)
-{
-    public ThesisToDocumentAssigner Load(TaskExecutionContext context)
-    {
-        // possibly processes context.Uni into a useful lookup
-        // possibly precompute a structure for matching the names
-        return new(context, _nameRemapper);
-    }
-
 }

@@ -1,18 +1,16 @@
 using CommandDotNet;
 using Common;
 using DocumentDatabase;
-using FmiWebsiteInterop.Api;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using ScheduleLib;
-using ScheduleLib.Core.Services;
 using ScheduleLib.Theses.Parsing;
 using ThesisReview;
 using ThesisReview.Cli;
 using ThesisReview.Common;
 
-using var sp = CliApp.CreateServiceProvider(services =>
+using var sp = ExecutionHelper.CreateServiceProvider(services =>
 {
     services.AddSingleton<CliDependencyResolver>();
     services.ConfigureOptions<ApplyGlobalSettingsOverrides>();
@@ -21,97 +19,9 @@ using var sp = CliApp.CreateServiceProvider(services =>
 });
 
 var builder = new AppRunner<Program>();
-var runner = builder.UseDependencyResolver(sp.GetRequiredService<CliDependencyResolver>());
+var runner = builder.UseDependencyResolver(
+    sp.GetRequiredService<CliDependencyResolver>());
 return await runner.RunAsync();
-
-internal static class ExecutionHelper
-{
-    public static ServiceProvider CreateServiceProvider(
-        Action<IServiceCollection>? configure = null)
-    {
-        var cbuilder = new ConfigurationBuilder();
-        cbuilder.SetBasePath(AppContext.BaseDirectory);
-        cbuilder.AddJsonFile("appsettings.json", optional: true, reloadOnChange: true);
-        var configuration = cbuilder.Build();
-        
-        var services = new ServiceCollection();
-        services.AddSingleton<IConfiguration>(configuration);
-        Registration.Register(services);
-        services
-            .AddOptions<ScannedThesisDocumentsRecognizerSettings>()
-            .BindConfiguration("ScannedThesisImages");
-        ItUsmWebsiteApi.Register(services);
-        ThesisListParser.Register(services);
-        services.AddKeyedSingleton<INameRemapper, DoNothingNameRemapper>(NameMappingKeys.Teacher);
-        services.AddKeyedSingleton<INameRemapper, StudentNameRemapper>(NameMappingKeys.Student);
-
-        services
-            .AddOptions<ErrorSettings>()
-            .Configure(opts =>
-            {
-                opts.NonCritical.Add(typeof(AmbiguousDocumentError));
-            });
-        
-        configure?.Invoke(services);
-        var sp = services.BuildServiceProvider(validateScopes: true);
-        return sp;
-    }
-
-    public static BaseExecutionContext CreateBaseExecutionContext(
-        IServiceProvider sp,
-        CancellationToken cancellationToken)
-    {
-        var history = ActivatorUtilities.CreateInstance<ExecutionEventsHistory>(sp, []);
-        var errorSink = new ErrorSink();
-        var errorAdder = sp.GetRequiredService<ErrorAdder>();
-        return new()
-        {
-            CancellationToken = cancellationToken,
-            Errors = new()
-            {
-                Adder = errorAdder,
-                UnderlyingErrorSink = errorSink,
-            },
-            Events = new()
-            {
-                Adder = history,
-                History = history,
-            },
-        };
-    }
-
-    public static async ValueTask<TaskExecutionContext> CreateTaskExecutionContext(
-        BaseExecutionContext context,
-        IServiceProvider sp,
-        string thesisExcelPath)
-    {
-        var thesesList = await ParseLicentaTheses();
-        var workbook = ThesisWorkbookDomain.Create(thesesList.Items);
-        context.Events.Add(
-            KnownExecutionEvents.ParsedThesisWorkbook,
-            thesisExcelPath);
-
-        return new()
-        {
-            Base = context,
-            Documents = sp.GetRequiredService<UniquePathDocumentDb>(),
-            Uni = workbook,
-            ServiceProvider = sp,
-        };
-
-        async Task<ThesisList> ParseLicentaTheses()
-        {
-            var thesisFileParser = sp.GetRequiredService<ThesisListParser>();
-            await using var thesisFile = new FileStream(
-                thesisExcelPath, 
-                FileMode.Open,
-                FileAccess.Read,
-                FileShare.ReadWrite);
-            var thesesList = thesisFileParser.Parse(thesisFile, ThesisType.Licenta);
-            return thesesList;
-        }
-    }
-}
 
 sealed class CliApp
 {
@@ -129,7 +39,10 @@ sealed class CliApp
         di.SetAmbient(baseContext);
 
         var thesesPath = di.GetRequiredService<IOptions<ThesisWorkbookSettings>>().Value.Path;
-        var taskExecutionContext = await ExecutionHelper.CreateTaskExecutionContext(baseContext, di, thesesPath);
+        var taskExecutionContext = await ExecutionHelper.CreateTaskExecutionContext(
+            baseContext,
+            di,
+            thesesPath);
         di.SetAmbient(taskExecutionContext);
 
         var ret = await next();
@@ -139,50 +52,55 @@ sealed class CliApp
     public async Task PackUpZips(
         TaskExecutionContext context,
         DocumentImporter importer,
-        ScannedPdfImageSplitter pdfToImageSplitter,
+        ScannedPdfImageSplitter pdfSplitter,
         ScannedThesisDocumentClassifier imageClassifier,
-        ThesisToDocumentAssignerFactory assignerFactory,
+        ThesisToDocumentAssigner assignerFactory,
         PackageWriter packageWriter)
     {
-        var ret = await importer.Import(
+        var imported = await importer.ImportAll(
             context,
             [
                 DocumentType.ThesisPdf, 
                 DocumentType.ScannedPdf,
+                // Might have a bug here if it imported images not completed on previous run,
+                // which don't have the run information or relations attached.
+                // Such images should be ignored (may be ignored later).
                 DocumentType.ScannedImage,
                 DocumentType.ZipPackage,
             ]);
-        var thesisPdfIds = await context.Import([DocumentType.ThesisPdf, );
-        var allScannedPdfs = await context.Import(DocumentType.ScannedPdf);
+        var scannedImagesOutputId = context.FindOutputPath(BasePathTag.ScannedImage);
+        var packageOutputId = context.FindOutputPath(BasePathTag.ZipPackage);
+        await context.Flush();
 
-        // All of these need to be resolved through the context
-        // to have the transaction propagate to them.
-        var scannedPdfsService = context.DataSet<ScannedPdfsService>();
-        // This does a merge in the db, sets the deleted documents to deleted (doesn't remove),
-        // updates last changed, adds new documents.
-        var updatedScannedPdfs = await scannedPdfsService.Update(
-            actualDocuments: allScannedPdfs);
+        // {
+        //     var dirty = context.DataSet<DirtyDocumentsDb>();
+        //     var thesisRelations = context.DataSet<>();
+        //     var pdfs = context.Documents.GetDocumentsWithType([DocumentType.ScannedPdf])
+        //         .Where(x => dirty.GetDirty(x.Id))
+        //         .
+        // }
+        {
+            var pdfs = imported[DocumentType.ScannedPdf].NewOrUpdated;
+            var pdfsBatch = new DocumentBatch(pdfs);
+            var splitCommand = new SplitPdfIntoImagesCommand(pdfsBatch, scannedImagesOutputId);
+            var splitResult = await pdfSplitter.SplitToImages(context, splitCommand);
+            var classificationResult = await imageClassifier.Classify(context, splitResult.Items);
+            context.RegisterRunResult(splitResult);
+            context.RegisterRunResult(classificationResult);
+            await context.Flush();
+        }
+        {
+            var thesisPdfs = imported[DocumentType.ThesisPdf].NewOrUpdated;
+            ThesisToDocumentAssigner assignerFactory,
 
-        var scannedImagesBasePathId = context.Documents.EnsureOutputBasePath(
-            packArgs.ScannedPngsPath,
-            tag: BasePathTag.ScannedImage,
-            clean: false);
-        var packageOutputBasePathId = context.Documents.EnsureOutputBasePath(
-            path: packArgs.OutputDir,
-            tag: BasePathTag.ZipPackage,
-            clean: false);
+        }
 
-        // Must exclude documents with errors.
-        var newSplitImages = await pdfToImageSplitter.SplitToImages(
-            context,
-            updatedScannedPdfs,
-            scannedImagesBasePathId);
 
-        // Must exclude documents with classification errors.
-        var classifiedImages = await imageClassifier.Classify(
-            context,
-            splitImages);
-        context.DataSet<ClassifiedImagesRepo>().Add(classifiedImages);
+
+        // 1. Ignore old document that have been overtaken
+        // 2. Find old documents and files they produced
+        // 3. Remove dependencies on old documents, add dependency on new document
+        // 4. Only consider last matching.
 
         // Must exclude documents with classification errors.
         var thesisPdfs = await GetThesisPdfInfos(
@@ -207,7 +125,7 @@ sealed class CliApp
         var packageResults = await packageWriter.WritePackages(
             context,
             packages: packages,
-            outputBasePathId: packageOutputBasePathId);
+            outputBasePathId: packageOutputId);
 
         // For now, log errors as the very last step.
         // This can be later changed to flushing the errors after each operation

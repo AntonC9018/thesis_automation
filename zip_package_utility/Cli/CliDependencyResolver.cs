@@ -7,31 +7,31 @@ namespace ThesisReview.Cli;
 public sealed class CliDependencyResolver(IServiceProvider _rootSp) 
     : IDependencyResolver, IServiceProvider
 {
-    private AsyncLocal<IServiceProvider?> _sp = new();
-    private IServiceProvider Sp => _sp.Value ?? _rootSp;
+    private AsyncLocal<IServiceProvider?> _scopedServiceProvider = new();
+    private IServiceProvider ServiceProvider => _scopedServiceProvider.Value ?? _rootSp;
 
     public object? Resolve(Type type)
     {
-        return Sp.GetRequiredService(type);
+        return ServiceProvider.GetRequiredService(type);
     }
 
     public bool TryResolve(Type type, [NotNullWhen(true)] out object? item)
     {
-        item = Sp.GetService(type);
+        item = ServiceProvider.GetService(type);
         return item != null;
     }
 
     public Scope BeginScope()
     {
-        var scope = Sp.CreateAsyncScope();
-        var prev = _sp.Value;
-        _sp.Value = scope.ServiceProvider;
+        var scope = ServiceProvider.CreateAsyncScope();
+        var prev = _scopedServiceProvider.Value;
+        _scopedServiceProvider.Value = scope.ServiceProvider;
         return new(this, scope, prev);
     }
 
     public object? GetService(Type serviceType)
     {
-        return Sp.GetService(serviceType);
+        return ServiceProvider.GetService(serviceType);
     }
 
     public readonly struct Scope(
@@ -43,12 +43,12 @@ public sealed class CliDependencyResolver(IServiceProvider _rootSp)
 
         public ValueTask DisposeAsync()
         {
-            var current = _self._sp.Value;
+            var current = _self._scopedServiceProvider.Value;
             if (current != ServiceProvider)
             {
                 throw new InvalidOperationException("Some scope was not disposed!");
             }
-            _self._sp.Value = _previous;
+            _self._scopedServiceProvider.Value = _previous;
             return _scope.DisposeAsync();
         }
     }

@@ -2,6 +2,7 @@ namespace ThesisReview;
 
 using System.Diagnostics;
 using DocumentDatabase;
+using ScheduleLib;
 using ScheduleLib.Helper;
 
 public readonly record struct FileSystemEntryDoesNotExist(string Path);
@@ -85,17 +86,20 @@ public struct ImportResultBuilder()
         var new_ = _new.Build();
         var updated = _updated.Build();
         return new(
-            NewDocuments: new_,
-            UpdatedDocuments: updated);
+            New: new_,
+            Updated: updated);
     }
 }
 
 public readonly record struct ImportResult(
-    SortedDocuments NewDocuments,
-    // TODO: do this.
-    SortedDocuments UpdatedDocuments = default)
+    SortedDocuments New,
+    SortedDocuments Updated)
 {
-    public bool HasValue => NewDocuments.HasValue;
+    // NOTE: returns an ordered enumerable
+    public IEnumerable<DocumentId> NewOrUpdated => 
+        New.Ids.MergeSorted(Updated.Ids, MergeDuplicateBehavior.Fail);
+
+    public bool HasValue => New.HasValue;
 }
 
 // public sealed class BasePathsDataLoader
@@ -232,42 +236,117 @@ public sealed class BasePathsLoader
     }
 }
 
-public sealed class DocumentImporter(
-    BasePathsLoader _basePathsLoader)
+public sealed class DocumentLoader
 {
-    public async Task<SparseArray<DocumentType, ImportResult>> Import(
+    public async Task LoadAll(
+        TaskExecutionContext context,
+        EnumBitArray<DocumentType> tags)
+    {
+        _ = context;
+        _ = tags;
+        return;
+    }
+}
+
+public readonly struct SetDirtyResult(List<DocumentId> _result)
+{
+    public IEnumerable<DocumentId> New => _result;
+}
+
+public sealed class DirtyDocumentService
+{
+    public SetDirtyResult SetDirtyRecursively(
+        TaskExecutionContext context,
+        IEnumerable<DocumentId> dirtyDocuments)
+    {
+        var dependencies = context.DataSet<IReadDocumentDependencies>();
+        var dirtyDb = context.DataSet<DirtyDocumentsDb>();
+        var newDirty = new List<DocumentId>();
+        var queue = new Queue<DocumentId>();
+
+        foreach (var x in dirtyDocuments)
+        {
+            Iter(x);
+        }
+        while (queue.TryDequeue(out var x))
+        {
+            Iter(x);
+        }
+        return new(newDirty);
+
+        void Iter(DocumentId id)
+        {
+            if (!dirtyDb.SetDirty(id))
+            {
+                return;
+            }
+            newDirty.Add(id);
+            foreach (var depId in dependencies.GetDependents(id))
+            {
+                if (!dirtyDb.GetDirty(depId))
+                {
+                    queue.Enqueue(depId);
+                }
+            }
+        }
+    }
+}
+
+public sealed class DocumentImporter(
+    BasePathsLoader _basePathsLoader,
+    DocumentLoader _documentLoader,
+    DirtyDocumentService _dirtyDocuments)
+{
+    public async Task<SparseArray<DocumentType, ImportResult>> ImportAll(
         TaskExecutionContext context,
         EnumBitArray<DocumentType> documentTypes)
     {
         var basePathTags = documentTypes.PossibleBasePathTags();
         
         // TODO: Should be queued up and not awaited, dataloader-style.
-        await _basePathsLoader.LoadAll(context, basePathTags);
+        var pathLoadTask = _basePathsLoader.LoadAll(context, basePathTags);
+        var documentLoadTask = _documentLoader.LoadAll(context, documentTypes);
+        await pathLoadTask;
+        await documentLoadTask;
 
         // var documents = context.Documents.GetDocumentsWithType(documentTypes);
-        using var arr = OneForEach.Enum<DocumentType>().RentArray<List<DocumentId>?>();
+        using var arr = OneForEach.Enum<DocumentType>().RentArray<ImportResultBuilder>();
         foreach (var dt in documentTypes)
         {
             arr[dt] = new();
         }
 
-        var importResult = context.ImportBasePaths(documentTypes);
-        var db = context.Documents;
-        foreach (var docId in importResult.NewDocuments)
-        {
-            var doc = db.Get(docId);
-            Debug.Assert(documentTypes.Contains(doc.DocumentType));
-            arr[doc.DocumentType]!.Add(doc.Id);
-        }
+        var importResult = context.ImportAllBasePaths(documentTypes);
 
-        // TODO: Invalidate dependencies of updated documents.
+        var newDirtyDocuments = _dirtyDocuments.SetDirtyRecursively(
+            context,
+            importResult.NewOrUpdated);
+        // Going to be processing all dirty documents anyway.
+        _ = newDirtyDocuments;
 
-        var ret = new SparseArray<DocumentType, ImportResult>(documentTypes.SetCount);
-        foreach (var dt in documentTypes)
+        // Produce output.
         {
-            ret.Add(dt, new(new(arr[dt]!)));
+            var db = context.Documents;
+            foreach (var docId in importResult.New)
+            {
+                var doc = db.Get(docId);
+                Debug.Assert(documentTypes.Contains(doc.DocumentType));
+                arr[doc.DocumentType].AddNewSorted(docId);
+            }
+            foreach (var docId in importResult.Updated)
+            {
+                var doc = db.Get(docId);
+                Debug.Assert(documentTypes.Contains(doc.DocumentType));
+                arr[doc.DocumentType].AddUpdatedSorted(docId);
+            }
+            var ret = new SparseArray<DocumentType, ImportResult>(documentTypes.SetCount);
+            foreach (var dt in documentTypes)
+            {
+                var result = arr[dt].Build();
+                ret.Add(dt, result);
+            }
+            return ret;
         }
-        return ret;
     }
 }
 
@@ -275,7 +354,7 @@ public static class DocumentImportHelper
 {
     extension (TaskExecutionContext context)
     {
-        internal ImportResult ImportBasePaths(EnumBitArray<DocumentType> documentTypes)
+        internal ImportResult ImportAllBasePaths(EnumBitArray<DocumentType> documentTypes)
         {
             var builder = new ImportResultBuilder();
             var consideredTags = new EnumBitArray<BasePathTag>(documentTypes.AsUnsized());
@@ -422,6 +501,13 @@ public static class DocumentImportHelper
                 ImportGroup.FilesInDirectory(basePath, files);
             }
         }
+
+        public BasePathId FindOutputPath(BasePathTag tag)
+        {
+            var basePaths = context.Documents.Source.GetBasePaths();
+            var ret = basePaths.First(x => x.Tag == tag).Id;
+            return ret;
+        }
     }
 
     internal struct FileConfig
@@ -489,26 +575,6 @@ public static class DocumentImportHelper
             return db
                 .GetDocuments()
                 .Where(x => type.Contains(x.DocumentType));
-        }
-
-        public BasePathId EnsureOutputBasePath(
-            string path,
-            BasePathTag tag,
-            bool clean)
-        {
-            var fullPath = Path.GetFullPath(path);
-            if (clean && Directory.Exists(fullPath))
-            {
-                Directory.Delete(fullPath, recursive: true);
-            }
-
-            Directory.CreateDirectory(fullPath);
-            var ret = db.EnsureBasePath(new()
-            {
-                BasePath = new(fullPath),
-                Tag = tag,
-            }).Id;
-            return ret;
         }
     }
 }

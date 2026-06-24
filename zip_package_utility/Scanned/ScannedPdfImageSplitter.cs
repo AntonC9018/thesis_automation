@@ -2,58 +2,69 @@ using Common;
 using DocumentDatabase;
 using ScheduleLib;
 using ThesisReview;
+using ThesisReview.Common;
 
 public readonly record struct SplitImage(
     DocumentId ImageId,
     DocumentId SourceDocumentId);
 
-public interface IWriteDocumentDependencies
-{
-    internal void SetDependency(
-        DocumentId dependency,
-        DocumentId dependent);
-}
+public readonly record struct SplitPdfIntoImagesCommand(
+    DocumentBatch Pdfs,
+    BasePathId Output);
 
-public struct DocumentDependencyBuilder(
-    DocumentId _id,
-    IWriteDocumentDependencies _impl)
+public sealed class ScannedPdfSplitterRuns(
+    TaskExecutionContext _context) : IRunWriter<SplitPdfToImagesResult>
 {
-    public void DependsOn(DocumentId dependency)
+    public void Write(SplitPdfToImagesResult result)
     {
-        _impl.SetDependency(
-            dependency: dependency,
-            dependent: _id);
+        var dependencies = _context.DataSet<IWriteDocumentDependencies>();
+        var relatedDocs = _context.DataSet<RelatedDocuments>();
+
+        foreach (var i in result.Items)
+        {
+            dependencies
+                .Document(i.ImageId)
+                .DependsOn(i.SourceDocumentId);
+            relatedDocs.Add(i.ImageId, i.SourceDocumentId);
+
+            // TODO: save the rest (depends on how we use it)
+        }
     }
 }
 
-public static class WriteDocumentDependenciesExtensions
+public interface IRunWriter<T>
 {
-    extension (IWriteDocumentDependencies self)
+    public void Write(T result);
+}
+
+public static class RunExtensions
+{
+    extension (TaskExecutionContext context)
     {
-        public DocumentDependencyBuilder Document(DocumentId id) => new(id, self);
+        public void RegisterRunResult<T>(T result)
+        {
+            var writer = context.DataSet<IRunWriter<T>>();
+            writer.Write(result);
+        }
     }
 }
 
-public interface IReadDocumentDependencies
-{
-}
+public readonly record struct SplitPdfToImagesResult(
+    List<SplitImage> Items);
 
-public sealed class ScannedPdfImageSplitter(
-    IWriteDocumentDependencies dependencies)
+public sealed class ScannedPdfImageSplitter
 {
     private const float PdfImagePageScale = 4.27f;
-    private readonly object _gate = new();
 
-    public async Task<List<SplitImage>> SplitToImages(
+    public async Task<SplitPdfToImagesResult> SplitToImages(
         TaskExecutionContext context,
-        DocumentBatch scannedPdfIds,
-        BasePathId outputBasePathId)
+        SplitPdfIntoImagesCommand command)
     {
         var result = new List<SplitImage>();
         var runDirectoryName = Guid.NewGuid().ToString("N");
 
         await Parallel.ForEachAsync(
-            scannedPdfIds.Ids.WithIndex(),
+            command.Pdfs.Ids.Index(),
             context.CancellationToken,
             async (sourcePdf, cancellationToken) =>
         {
@@ -63,26 +74,23 @@ public sealed class ScannedPdfImageSplitter(
             RegisterOutput registerOutput = pageNumber =>
             {
                 var imageFileName = $"source-{sourcePdf.Index:D4}-page-{pageNumber:D4}.png";
-                var imageFilePath = Path.Combine(runDirectoryName, imageFileName);
+                var imageFilePath = System.IO.Path.Combine(runDirectoryName, imageFileName);
+
                 DocumentAccessor imageDoc;
-                lock (_gate)
+                lock (context.ConcurrencyLock)
                 {
                     bool exists = context.Documents.TryAddDocument(new()
                     {
-                        BasePath = outputBasePathId,
+                        BasePath = command.Output,
                         DocumentFormat = DocumentFormat1.Png,
                         FilePath = new(imageFilePath),
+                        DocumentType = DocumentType.ScannedImage,
                     }, out imageDoc);
-
-                    dependencies
-                        .Document(imageDoc.Id)
-                        .DependsOn(sourcePdfId);
 
                     result.Add(new(
                         ImageId: imageDoc.Id,
                         SourceDocumentId: sourcePdfId));
                 }
-
                 return imageDoc.FullPath;
             };
 
@@ -95,6 +103,10 @@ public sealed class ScannedPdfImageSplitter(
         });
 
         result.SortBy(x => (x.SourceDocumentId, x.ImageId));
-        return result;
+        var ret = new SplitPdfToImagesResult(result);
+
+        // context.WriteRunResult(ret);
+        return ret;
     }
 }
+

@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using Common;
 using DocumentDatabase;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using ThesisReview;
 
@@ -49,12 +50,26 @@ public readonly record struct ErrorsAbstraction
 
 public sealed class TaskExecutionContext
 {
+    public TaskExecutionContext(
+        DataSetFactoryRegistry factories,
+        IServiceProvider sp)
+    {
+        ContextContainer = new(sp, factories);
+    }
+
     public required UniquePathDocumentDb Documents { get; init; }
     public required ThesisWorkbookDomain Uni { get; init; }
     public required BaseExecutionContext Base { get; init; }
 
     // Generally should not be used in favor of DI or regular parameters.
-    public required IServiceProvider ServiceProvider { get; init; }
+    public IServiceProvider ServiceProvider => ContextContainer;
+    private WrappedServiceProvider ContextContainer { get; }
+
+    // If the service is supposed to be making updates in the scope 
+    // of the same transaction concurrently,
+    // it must lock on this before doing any updates.
+    // TODO: Maybe make this a semaphore.
+    public object ConcurrencyLock { get; } = new();
 
     public CancellationToken CancellationToken => Base.CancellationToken;
     public ErrorsAbstraction Errors => Base.Errors;
@@ -66,8 +81,108 @@ public sealed class TaskExecutionContext
     public Task Flush() => Task.CompletedTask;
 
     // Get or add the given data set.
-    public T DataSet<T>()
+    // Data sets are services scoped to this context that have to be considered
+    // when committing data to the database.
+    public T DataSet<T>() where T : class
     {
+        var ret = ContextContainer.GetRequiredSpecialService<T>();
+        return ret;
+    }
+}
+
+public class DataSetFactory(
+    Type[] _additionalServiceTypes,
+    Type _implementationType)
+{
+    public virtual object Create(IServiceProvider sp) => 
+        ActivatorUtilities.CreateInstance(sp, ImplementationType);
+    public Type[] AdditionalServiceTypes { get; } = _additionalServiceTypes;
+    public Type ImplementationType { get; } = _implementationType;
+}
+
+public sealed class DataSetFactoryRegistry
+{
+    private Dictionary<Type, DataSetFactory> _typeMap;
+
+    public DataSetFactory? GetFactory(Type type) => _typeMap.GetValueOrDefault(type);
+
+    public DataSetFactoryRegistry(IEnumerable<DataSetFactory> factories)
+    {
+        _typeMap = new();
+        foreach (var f in factories)
+        {
+            _typeMap.Add(f.ImplementationType, f);
+            foreach (var type in f.AdditionalServiceTypes)
+            {
+                _typeMap.Add(type, f);
+            }
+        }
+    }
+}
+
+internal sealed class WrappedServiceProvider(
+    // TODO: Proper scope support.
+    // This is actually wrong, it should get the current one, because the scopes might nest.
+    // We don't want this to reference services from a subscope.
+    IServiceProvider _fallback,
+    DataSetFactoryRegistry _factories) 
+
+    : IServiceProvider, IAsyncDisposable
+{
+    private readonly Dictionary<Type, object> _services = new();
+
+    public T GetRequiredSpecialService<T>()
+        where T : class
+    {
+        var ret = GetSpecialService(typeof(T));
+        if (ret == null)
+        {
+            throw new InvalidOperationException($"Service of type {typeof(T)} not found!");
+        }
+        return (T) ret;
+    }
+
+    public object? GetSpecialService(Type serviceType)
+    {
+        var factory = _factories.GetFactory(serviceType);
+        if (factory == null)
+        {
+            return null;
+        }
+        var implType = factory.ImplementationType;
+        if (_services.TryGetValue(implType, out var service))
+        {
+            return service;
+        }
+        service = factory.Create(this);
+        _services[implType] = service;
+        return service;
+    }
+
+    public object? GetService(Type serviceType)
+    {
+        if (GetSpecialService(serviceType) is { } special)
+        {
+            return special;
+        }
+
+        var ret = _fallback.GetRequiredService(serviceType);
+        return ret;
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        foreach (var service in _services)
+        {
+            if (service.Value is IAsyncDisposable ad)
+            {
+                await ad.DisposeAsync();
+            }
+            else if (service.Value is IDisposable d)
+            {
+                d.Dispose();
+            }
+        }
     }
 }
 
