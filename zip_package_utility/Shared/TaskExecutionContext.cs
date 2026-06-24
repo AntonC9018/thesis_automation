@@ -50,20 +50,12 @@ public readonly record struct ErrorsAbstraction
 
 public sealed class TaskExecutionContext
 {
-    public TaskExecutionContext(
-        DataSetFactoryRegistry factories,
-        IServiceProvider sp)
-    {
-        ContextContainer = new(sp, factories);
-    }
-
     public required UniquePathDocumentDb Documents { get; init; }
     public required ThesisWorkbookDomain Uni { get; init; }
     public required BaseExecutionContext Base { get; init; }
 
     // Generally should not be used in favor of DI or regular parameters.
-    public IServiceProvider ServiceProvider => ContextContainer;
-    private WrappedServiceProvider ContextContainer { get; }
+    public required IServiceProvider ServiceProvider { get; init; }
 
     // If the service is supposed to be making updates in the scope 
     // of the same transaction concurrently,
@@ -74,102 +66,139 @@ public sealed class TaskExecutionContext
     public CancellationToken CancellationToken => Base.CancellationToken;
     public ErrorsAbstraction Errors => Base.Errors;
     public EventsAbstraction Events => Base.Events;
+
+    public NextFlushUpdateQueue FlushUpdateQueue { get; } = new();
+
+    // TODO: add scope support by pushing a new value here.
+    internal List<IDataService> DataServices { get; } = new();
+    internal List<DataSnapshot> Snapshots { get; } = new();
     
     // At the start, take snapshot of the db.
     // Then on commit it's going to see what was added or changed and update the db with that.
     // This should somehow consider all services.
-    public Task Flush() => Task.CompletedTask;
-
-    // Get or add the given data set.
-    // Data sets are services scoped to this context that have to be considered
-    // when committing data to the database.
-    public T DataSet<T>() where T : class
+    public async ValueTask Flush()
     {
-        var ret = ContextContainer.GetRequiredSpecialService<T>();
-        return ret;
-    }
-}
-
-public class DataSetFactory(
-    Type[] _additionalServiceTypes,
-    Type _implementationType)
-{
-    public Type[] AdditionalServiceTypes { get; } = _additionalServiceTypes;
-    public Type ImplementationType { get; } = _implementationType;
-}
-
-public sealed class DataSetFactoryRegistry
-{
-    private Dictionary<Type, DataSetFactory> _typeMap;
-
-    public DataSetFactory? GetFactory(Type type) => _typeMap.GetValueOrDefault(type);
-
-    public DataSetFactoryRegistry(IEnumerable<DataSetFactory> factories)
-    {
-        _typeMap = new();
-        foreach (var f in factories)
+        foreach (var x in DataServices)
         {
-            _typeMap.Add(f.ImplementationType, f);
-            foreach (var type in f.AdditionalServiceTypes)
+            if (x is IBatchFlush flush)
             {
-                _typeMap.Add(type, f);
+                flush.GetUpdates(this);
             }
         }
-    }
-}
-
-internal sealed class WrappedServiceProvider(
-    // TODO: Proper scope support.
-    // This is actually wrong, it should get the current one, because the scopes might nest.
-    // We don't want this to reference services from a subscope.
-    // Need to store the scope of the service as well and when a scope is pushed, have the storage updated.
-    IServiceProvider _fallback,
-    DataSetFactoryRegistry _factories) 
-
-    : IServiceProvider
-{
-    private readonly Dictionary<Type, object> _specialServices = new();
-    public IEnumerable<object> ResolvedSpecialServices => _specialServices.Values;
-
-    public T GetRequiredSpecialService<T>()
-        where T : class
-    {
-        var ret = GetSpecialService(typeof(T));
-        if (ret == null)
-        {
-            throw new InvalidOperationException($"Service of type {typeof(T)} not found!");
-        }
-        return (T) ret;
+        await FlushUpdateQueue.Flush();
     }
 
-    public object? GetSpecialService(Type serviceType)
+    // Data sets are services scoped to this context that have to be considered
+    // when committing data to the database.
+    public T DataService<T>() where T : class, IDataService
     {
-        var factory = _factories.GetFactory(serviceType);
-        if (factory == null)
-        {
-            return null;
-        }
-        var implType = factory.ImplementationType;
-        if (_specialServices.TryGetValue(implType, out var service))
-        {
-            return service;
-        }
-        service = _fallback.GetRequiredService(implType);
-        _specialServices[implType] = service;
-        return service;
-    }
-
-    public object? GetService(Type serviceType)
-    {
-        if (GetSpecialService(serviceType) is { } special)
-        {
-            return special;
-        }
-
-        var ret = _fallback.GetRequiredService(serviceType);
+        var ret = ServiceProvider.GetRequiredService<T>();
         return ret;
     }
 }
+
+public interface IDataService
+{
+}
+
+public readonly record struct DataSnapshot(object? Value);
+
+public interface IDataSnapshotProvider
+{
+    public DataSnapshot GetSnapshot();
+
+    // Should add the updates to context.NextFlushUpdateQueue
+    public void GetUpdates(
+        TaskExecutionContext context,
+        DataSnapshot snapshot);
+}
+
+public readonly record struct NextFlushUpdateQueue
+{
+    public async ValueTask Flush()
+    {
+        // TODO:
+    }
+}
+
+public interface IBatchFlush : IDataService
+{
+    // Should add the updates to context.NextFlushUpdateQueue
+    public void GetUpdates(TaskExecutionContext context);
+}
+
+public static class DataServiceRegistration
+{
+    extension (IServiceCollection services)
+    {
+        private static void AddToContext(IServiceProvider sp, IDataService obj)
+        {
+            var ctx = sp.GetRequiredService<TaskExecutionContext>();
+            ctx.DataServices.Add(obj);
+            ctx.Snapshots.Add(new());
+        }
+
+#if false
+        public void EnableDataServices()
+        {
+            var marker = typeof(IDataService);
+            var count = services.Count;
+            for (int i = 0; i < count; i++)
+            {
+                var service = services[i];
+                if (service.ImplementationType is { } implType)
+                {
+                    if (implType.IsAssignableTo(marker))
+                    {
+                        if (service.Lifetime != ServiceLifetime.Scoped)
+                        {
+                            throw new InvalidOperationException(
+                                $"Service {implType} must be scoped, because it's a data service!");
+                        }
+                        Wrap();
+                    }
+                }
+                else
+                {
+                }
+
+                void Wrap()
+                {
+                    var fac = service.ImplementationFactory;
+                    services[i] = new(
+                        serviceType: service.ServiceType,
+                        factory: sp =>
+                        {
+                            object ret;
+                            if (fac is not null)
+                            {
+                                ret = fac(sp);
+                            }
+                            else
+                            {
+                                ret = ActivatorUtilities.CreateInstance(sp, implType);
+                            }
+                            AddToContext(sp, ret);
+                            return ret;
+                        },
+                        lifetime: service.Lifetime);
+                }
+            }
+        }
+#endif
+
+        public void AddDataService<T>() where T : class, IDataService
+        {
+            services.AddScoped<T>(sp =>
+            {
+                var ret = ActivatorUtilities.CreateInstance<T>(sp);
+                AddToContext(sp, ret);
+                return ret;
+            });
+        }
+    }
+}
+
 
 public interface IErrorAdder
 {

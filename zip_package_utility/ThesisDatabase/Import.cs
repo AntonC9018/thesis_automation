@@ -259,8 +259,8 @@ public sealed class DirtyDocumentService
         TaskExecutionContext context,
         IEnumerable<DocumentId> dirtyDocuments)
     {
-        var dependencies = context.DataSet<IReadDocumentDependencies>();
-        var dirtyDb = context.DataSet<DirtyDocumentsDb>();
+        var dependencies = context.DataService<IReadDocumentDependencies>();
+        var dirtyDb = context.DataService<DirtyDocumentsDb>();
         var newDirty = new List<DocumentId>();
         var queue = new Queue<DocumentId>();
 

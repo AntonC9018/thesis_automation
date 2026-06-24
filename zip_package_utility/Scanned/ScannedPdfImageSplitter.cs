@@ -17,8 +17,8 @@ public sealed class ScannedPdfSplitterRuns(
 {
     public void Write(SplitPdfToImagesResult result)
     {
-        var dependencies = _context.DataSet<IWriteDocumentDependencies>();
-        var relatedDocs = _context.DataSet<RelatedDocuments>();
+        var dependencies = _context.DataService<IWriteDocumentDependencies>();
+        var relatedDocs = _context.DataService<RelatedDocuments>();
 
         foreach (var i in result.Items)
         {
@@ -43,7 +43,7 @@ public static class RunExtensions
     {
         public void RegisterRunResult<T>(T result)
         {
-            var writer = context.DataSet<IRunWriter<T>>();
+            var writer = context.DataService<IRunWriter<T>>();
             writer.Write(result);
         }
     }

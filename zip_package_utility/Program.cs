@@ -106,7 +106,7 @@ sealed class CliApp
         var thesisPdfs = await GetThesisPdfInfos(
             context,
             new(thesisPdfIds));
-        context.DataSet<ThesisClassificationRepo>().Add(thesisPdf);
+        context.DataService<ThesisClassificationRepo>().Add(thesisPdf);
 
         // Load student data for future assignment.
         var assigner = assignerFactory.Load(context);
