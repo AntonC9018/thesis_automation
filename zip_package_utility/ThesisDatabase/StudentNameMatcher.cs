@@ -104,10 +104,10 @@ public sealed class StudentNameMatcher(
     public const double MinimumScoreGap = 8;
 
     public static StudentNameMatcher Create(
-        TaskExecutionContext context)
+        TaskExecutionContext context,
+        LocalStudentCollection students)
     {
         var builder = ImmutableArray.CreateBuilder<StudentNameAlias>();
-        var students = context.Uni.Students;
         foreach (var studentId in students.Ids)
         {
             var student = students[studentId];
@@ -144,11 +144,12 @@ public sealed class StudentNameMatcher(
                 DisplayName: student.Name,
                 Normalized: normalized));
         }
+        return new(builder.DrainToImmutable());
     }
 
     public StudentMatchResult Match(
         Name name,
-        NameMatchScope scope)
+        NameScript script)
     {
         var query = NameNormalizer.Normalize(name);
         if (!query.IsValid)
@@ -161,7 +162,7 @@ public sealed class StudentNameMatcher(
         var candidateCount = 0;
         foreach (var alias in _aliases)
         {
-            if (!IsAliasInScope(alias, scope))
+            if (alias.Normalized.Script != script)
             {
                 continue;
             }
@@ -211,20 +212,6 @@ public sealed class StudentNameMatcher(
         return StudentMatchResult.Match(
             studentId: best.Key,
             score: bestScore);
-    }
-
-    private static bool IsAliasInScope(
-        StudentNameAlias alias,
-        NameMatchScope scope)
-    {
-        return scope switch
-        {
-            NameMatchScope.PackageLatin =>
-                alias.Normalized.Script == NameScript.Latin,
-            NameMatchScope.PackageCyrillic =>
-                alias.Normalized.Script == NameScript.Cyrillic,
-            _ => throw new ArgumentOutOfRangeException(nameof(scope), scope, null),
-        };
     }
 }
 

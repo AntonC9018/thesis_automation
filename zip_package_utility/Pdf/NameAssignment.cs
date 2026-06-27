@@ -1,4 +1,5 @@
 using DocumentDatabase;
+using DocumentDatabase.Persistence.Abstractions;
 using Microsoft.Extensions.DependencyInjection;
 using ScheduleLib.Core.Services;
 using ScheduleLib.Helper.Parsing;
@@ -18,29 +19,36 @@ public readonly record struct ThesisAssignmentErrorSink(
     TaskExecutionContext Context,
     DocumentId ThesisPdfId)
 {
-    public void NoRomanianTitlePage();
-    public void NoAuthor();
-    public void BadAuthorName();
-    public void NotMatched(StudentMatchError matchError);
-    public void MoreThanOneThesis(LocalThesisId[] matchedIds);
+    // TODO: Implement error types for this and add them to presenter.
+    // Have a tagged union for these.
+    public void NoRomanianTitlePage()
+    {
+    }
+    public void NoAuthor()
+    {
+    }
+    public void BadAuthorName()
+    {
+    }
+    public void NotMatched(StudentMatchError matchError)
+    {
+    }
+    public void MoreThanOneThesis(LocalThesisId[] matchedIds)
+    {
+    }
 }
 
-// public sealed class NameMatcher(
-//     TaskExecutionContext _context)
-// {
-// }
-
 public sealed class ThesisToDocumentAssigner(
-    [param: FromKeyedServices(NameMappingKeys.Student)] INameRemapper _nameRemapper)
+    [param: FromKeyedServices(NameMappingKeys.Student)] INameRemapper _nameRemapper,
+    ThesisWorkbookDomain _uni,
+    IRunWriter<ThesisAssignmentResult> _runWriter)
 {
     public ThesisAssignmentResult Assign(
         TaskExecutionContext context,
         StudentNameMatcher matcher,
-        IEnumerable<ClassifiedThesisPdfInfo> theses)
+        IEnumerable<ThesisPdfInfo> theses)
     {
         var result = new List<ThesisAssignment>();
-        var uni = context.Uni;
-
         foreach (var thesis in theses)
         {
             var errorSink = new ThesisAssignmentErrorSink(context, thesis.DocumentId);
@@ -70,7 +78,7 @@ public sealed class ThesisToDocumentAssigner(
 
             var match = matcher.Match(
                 name: name,
-                scope: NameMatchScope.Latin);
+                script: NameScript.Latin);
 
             if (match.IsError)
             {
@@ -78,25 +86,29 @@ public sealed class ThesisToDocumentAssigner(
                 continue;
             }
 
-            var studentTheses = uni.Theses.FindByStudent(match.StudentId);
+            var studentTheses = _uni.Theses.FindByStudent(match.StudentId);
             if (!studentTheses.IsSingle)
             {
                 errorSink.MoreThanOneThesis(studentTheses.ToArray());
                 continue;
             }
 
-            var x = new ThesisAssignment(thesis.DocumentId, studentTheses.GetSingle());
+            var x = new ThesisAssignment(
+                thesis.DocumentId,
+                studentTheses.GetSingle());
             result.Add(x);
 
             context.Events.Add(Key, (match.BestScore, match.StudentId, x));
         }
-        return new(result);
+        var ret = new ThesisAssignmentResult(result);
+        _runWriter.WriteRunResult(context, ret);
+        return ret;
     }
 
     public static readonly ExecutionEventKey<(
-            double Score,
-            LocalStudentId StudentId,
-            ThesisAssignment Assignment)> Key 
+        double Score,
+        LocalStudentId StudentId,
+        ThesisAssignment Assignment)> Key 
         = new("ThesisToDocumentAssignment");
 
     private static Name? ParseName(string rawName)

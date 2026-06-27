@@ -407,7 +407,7 @@ public static class DocumentImportHelper
                     DocumentType.ScannedPdf => DocumentFormat1.Pdf,
                     DocumentType.ThesisPdf => DocumentFormat1.Pdf,
                     DocumentType.Formular => DocumentFormat1.Docx,
-                    DocumentType.ZipPackage => DocumentFormat1.Zip,
+                    DocumentType.ScannedDocumentPackage => DocumentFormat1.Zip,
                     DocumentType.Aviz => DocumentFormat1.Docx,
                     DocumentType.AntiplagiatReport => DocumentFormat1.Pdf,
                     _ => throw new NotSupportedException(),

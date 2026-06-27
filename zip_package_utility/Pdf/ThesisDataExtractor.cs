@@ -11,13 +11,13 @@ public sealed record ThesisTitlePageData
     public string? University { get; }
     public string? Faculty { get; }
     public string? Department { get; }
-    // Change to ScheduleLib.Parsing.Name
+    // TODO: Change to ScheduleLib.Parsing.Name and make sure it parses
     public string? Author { get; }
     public string? Title { get; }
     public string? Specialty { get; }
     public string? ThesisType { get; }
     public string? DepartmentHead { get; }
-    // Change to ScheduleLib.Parsing.Name
+    // TODO: Change to ScheduleLib.Parsing.Name and make sure it parses
     public string? ScientificAdvisor { get; }
     public string? Group { get; }
     public int? Year { get; }

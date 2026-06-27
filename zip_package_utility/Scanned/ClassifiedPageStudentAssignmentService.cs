@@ -9,9 +9,9 @@ public readonly record struct ClassifiedPageInfo(
 
 public readonly record struct AmbiguousDocumentError(
     string SourceText,
-    DocumentId FileId,
-    ()[] Reasons);
+    DocumentId FileId);
 
+// See adjacent files, should work in a similar way.
 public sealed class ClassifiedPageStudentAssignmentService(
     RelatedDocuments relatedDocuments,
     DocumentThesisLookup documentThesisLookup)
@@ -156,8 +156,7 @@ public sealed class ClassifiedPageStudentAssignmentService(
         IReadOnlyList<PageStudentMatch> pageMatches,
         LocalStudentCollection students,
         LocalThesisCollection theses,
-        ThesisDocumentAssignments assignments,
-        PackUpZipsSummary summary)
+        ThesisDocumentAssignments assignments)
     {
         LocalStudentId? previousMatchedStudentId = null;
         foreach (var pageMatch in pageMatches)
@@ -344,7 +343,7 @@ public sealed class ClassifiedPageStudentAssignmentService(
         var thesisIds = theses.FindByStudent(studentId);
         if (thesisIds.Count == 1)
         {
-            thesisId = thesisIds[0];
+            thesisId = thesisIds.GetSingle();
             reason = "";
             return true;
         }

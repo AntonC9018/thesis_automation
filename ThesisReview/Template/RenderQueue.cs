@@ -30,6 +30,7 @@ public readonly record struct OutputDocumentAlreadyExistsError(FullFilePath Name
 }
 
 public sealed class RenderQueue<TBuilderModel, TTemplateModel>(
+    DocumentType _documentType,
     IBuilderOps<TBuilderModel, TTemplateModel> _ops,
     NamingFunc<TBuilderModel> _namingFunc,
     LocalizationProvider _localization,
@@ -71,6 +72,8 @@ public sealed class RenderQueue<TBuilderModel, TTemplateModel>(
             FilePath = new(WithExtension(
                 path: outputPath,
                 format: DocumentFormat.Docx)),
+            DocumentType = _documentType,
+            BasePath = BasePathId.None,
         };
         if (!_db.TryAddDocument(outputData, out var doc))
         {

@@ -73,13 +73,12 @@ internal static class ExecutionHelper
         context.Events.Add(
             KnownExecutionEvents.ParsedThesisWorkbook,
             thesisExcelPath);
+        sp.SetAmbient(workbook);
 
-        var factories = sp.GetRequiredService<DataSetFactoryRegistry>();
-        return new(factories, sp)
+        return new()
         {
             Base = context,
-            Documents = sp.GetRequiredService<UniquePathDocumentDb>(),
-            Uni = workbook,
+            ServiceProvider = sp,
         };
 
         async Task<ThesisList> ParseLicentaTheses()

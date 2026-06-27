@@ -1,4 +1,5 @@
 using DocumentDatabase;
+using DocumentDatabase.Persistence.Abstractions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.ObjectPool;
 using Microsoft.Extensions.Options;
@@ -1301,8 +1302,25 @@ public readonly record struct ClassifiedThesisDocumentImage(
 public readonly record struct ScannedImageBatchClassificationResult(
     List<ClassifiedThesisDocumentImage> Items);
 
+public sealed class ScannedThesisDocumentClassifierRunWriter 
+    : IRunWriter<ScannedImageBatchClassificationResult>
+{
+    public void WriteRunResult(
+        TaskExecutionContext context,
+        ScannedImageBatchClassificationResult result)
+    {
+        // TODO: Apply relation to students / theses
+    }
+}
+
+public sealed class ScannedThesisDocumentClassifierRunLoader
+{
+    public List<ScannedImageBatchClassificationResult>
+}
+
 public sealed class ScannedThesisDocumentClassifier(
-    LimitedPool<ScannedThesisDocumentsRecognizer> pool)
+    LimitedPool<ScannedThesisDocumentsRecognizer> _pool,
+    IRunWriter<ScannedImageBatchClassificationResult> _runApplicator)
 {
     private readonly record struct ImageData(
         ExtractedThesisDocumentInfo Info,
@@ -1310,7 +1328,7 @@ public sealed class ScannedThesisDocumentClassifier(
 
     public async Task<ScannedImageBatchClassificationResult> Classify(
         TaskExecutionContext context,
-        List<SplitImage> images)
+        IEnumerable<SplitImage> images)
     {
         var results = new ConcurrentBag<ImageData>();
         await Parallel.ForEachAsync(
@@ -1318,7 +1336,7 @@ public sealed class ScannedThesisDocumentClassifier(
             context.CancellationToken,
             async (im, cancellationToken) => 
         {
-            using var recognizer = await pool.Rent(cancellationToken);
+            using var recognizer = await _pool.Rent(cancellationToken);
             var image = context.Documents.Get(im.ImageId);
             var output = await recognizer.Value.Recognize(image.FullPath, cancellationToken);
             results.Add(new(output, im));
@@ -1330,7 +1348,7 @@ public sealed class ScannedThesisDocumentClassifier(
             .Select(x => new ClassifiedThesisDocumentImage(x.Image.ImageId, x.Info));
 
         var result = new ScannedImageBatchClassificationResult(withInferredStudent.ToList());
-        // context.WriteRunResult(result);
+        _runApplicator.WriteRunResult(context, result);
         return result;
     }
 

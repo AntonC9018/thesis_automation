@@ -15,32 +15,11 @@ public enum ScannedThesisDocumentType
 
 public sealed class ScannedThesisDocumentsPackage
 {
+    public required PackageId PackageId { get; init; }
     public required LocalThesisId ThesisId { get; init; }
     public required DocumentId OriginalThesisPdfId { get; init; }
     public required TitlePages OriginalTitlePages { get; init; }
-    public required OneForEachEnumMemberArray<ScannedThesisDocumentType, List<ClassifiedPageInfo>> Buckets { get; } = CreateBuckets();
-
-    public static ScannedThesisDocumentsPackage Create(
-        LocalThesisId thesisId,
-        ThesisDocumentAssignments assignments)
-    {
-        var package = new ScannedThesisDocumentsPackage(thesisId);
-        if (assignments.TryGetOriginalThesisPdf(thesisId, out var originalThesisPdf))
-        {
-            package.OriginalThesisPdfId = originalThesisPdf.DocumentId;
-            package.OriginalTitlePages.CopyFrom(originalThesisPdf.TitlePages);
-        }
-
-        foreach (var page in assignments.GetScannedPages(thesisId))
-        {
-            if (TryMapBucket(page.Classification, out var bucket))
-            {
-                package.Buckets[bucket].Add(page);
-            }
-        }
-
-        return package;
-    }
+    public required OneForEachEnumMemberArray<ScannedThesisDocumentType, List<ClassifiedPageInfo>> Buckets { get; init; }
 
     public bool HasRussianOriginalTitlePage(LocalStudent student)
     {

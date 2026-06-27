@@ -75,63 +75,6 @@ public static class TaskExecutionContextExtensions
     }
 }
 
-public readonly record struct NextFlushUpdateQueue
-{
-    public async ValueTask Flush()
-    {
-        // TODO:
-    }
-}
-
-public interface IBatchFlush : IPersistenceWriter
-{
-    // Should add the updates to context.NextFlushUpdateQueue
-    public void GetUpdates(TaskExecutionContext context);
-}
-
-public interface IPersistenceWriter
-{
-}
-
-public interface IPersistenceQueue
-{
-    public bool Accept(
-        TaskExecutionContext context,
-        IPersistenceReader reader);
-    public ValueTask Flush(
-        TaskExecutionContext context);
-}
-
-public sealed class PersistenceHandlersTracker
-{
-    // TODO: add scope support by pushing a new value here.
-    internal List<IPersistenceWriter> DataServices { get; } = new();
-}
-
-
-public static class DataServiceRegistration
-{
-    extension (IServiceCollection services)
-    {
-        private static void Track(IServiceProvider sp, IPersistenceWriter obj)
-        {
-            var ctx = sp.GetRequiredService<PersistenceHandlersTracker>();
-            ctx.DataServices.Add(obj);
-        }
-
-        public void AddPersistenceHandler<T>() where T : class, IPersistenceWriter
-        {
-            services.AddScoped(sp =>
-            {
-                var ret = ActivatorUtilities.CreateInstance<T>(sp);
-                Track(sp, ret);
-                return ret;
-            });
-        }
-    }
-}
-
-
 public interface IErrorAdder
 {
     public void Add<TError>(ErrorSink errorSink, TError error)

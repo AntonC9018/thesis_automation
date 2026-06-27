@@ -35,6 +35,7 @@ public static class AmbientExtensions
     }
 
     public static void SetAmbient<T>(this IServiceProvider sp, T value)
+        where T : class
     {
         sp.GetRequiredService<Ambient<T>>().Value = value;
     }

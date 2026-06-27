@@ -1,6 +1,7 @@
 using CommandDotNet;
 using Common;
 using DocumentDatabase;
+using DocumentDatabase.Persistence.Abstractions;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
@@ -16,6 +17,7 @@ using var sp = ExecutionHelper.CreateServiceProvider(services =>
     services.ConfigureOptions<ApplyGlobalSettingsOverrides>();
     services.AddAmbient<BaseExecutionContext>(ServiceLifetime.Scoped);
     services.AddAmbient<TaskExecutionContext>(ServiceLifetime.Scoped);
+    services.AddAmbient<ThesisWorkbookDomain>(ServiceLifetime.Scoped);
 });
 
 var builder = new AppRunner<Program>();
@@ -52,10 +54,13 @@ sealed class CliApp
     public async Task PackUpZips(
         TaskExecutionContext context,
         DocumentImporter importer,
+        ThesisWorkbookDomain uni,
         ScannedPdfImageSplitter pdfSplitter,
         ScannedThesisDocumentClassifier imageClassifier,
-        ThesisToDocumentAssigner assignerFactory,
-        PackageWriter packageWriter)
+        PackageWriter packageWriter,
+        PersistanceQueueRunner persistance,
+        ThesisToDocumentAssigner thesisToDocumentAssigner,
+        ImagesFailedClassificationLoader imagesFailedClassificationLoader)
     {
         var imported = await importer.ImportAll(
             context,
@@ -66,11 +71,11 @@ sealed class CliApp
                 // which don't have the run information or relations attached.
                 // Such images should be ignored (may be ignored later).
                 DocumentType.ScannedImage,
-                DocumentType.ZipPackage,
+                DocumentType.ScannedDocumentPackage,
             ]);
         var scannedImagesOutputId = context.FindOutputPath(BasePathTag.ScannedImage);
         var packageOutputId = context.FindOutputPath(BasePathTag.ZipPackage);
-        await context.Flush();
+        await persistance.Flush(context);
 
         // {
         //     var dirty = context.DataSet<DirtyDocumentsDb>();
@@ -83,36 +88,44 @@ sealed class CliApp
             var pdfs = imported[DocumentType.ScannedPdf].NewOrUpdated;
             var pdfsBatch = new DocumentBatch(pdfs);
             var splitCommand = new SplitPdfIntoImagesCommand(pdfsBatch, scannedImagesOutputId);
+            // TODO: Do the same, find documents that failed splitting
             var splitResult = await pdfSplitter.SplitToImages(context, splitCommand);
-            var classificationResult = await imageClassifier.Classify(context, splitResult.Items);
-            context.RegisterRunResult(splitResult);
-            context.RegisterRunResult(classificationResult);
-            await context.Flush();
+            var additionalImagesToClassify = await imagesFailedClassificationLoader.Get(context);
+            var imagesToClassify = splitResult.Items.MergeSorted(
+                additionalImagesToClassify,
+                MergeDuplicateBehavior.KeepFirst);
+            var classificationResult = await imageClassifier.Classify(context, imagesToClassify);
+            await persistance.Flush(context);
         }
         {
+            // TODO:
+            // What needs reassignment:
+            // 1. All dirty
+            // 2. All ones that don't have an assignment yet
+            // currently, only assigning new or updated
             var thesisPdfs = imported[DocumentType.ThesisPdf].NewOrUpdated;
-            ThesisToDocumentAssigner assignerFactory,
-
+            var matcher = StudentNameMatcher.Create(context, uni.Students);
+            var thesisPdfInfos = await GetThesisPdfInfos(context, new(thesisPdfs));
+            var result = thesisToDocumentAssigner.Assign(
+                context,
+                matcher,
+                thesisPdfInfos);
+            await persistance.Flush(context);
         }
-
-
 
         // 1. Ignore old document that have been overtaken
         // 2. Find old documents and files they produced
         // 3. Remove dependencies on old documents, add dependency on new document
         // 4. Only consider last matching.
 
-        // Must exclude documents with classification errors.
-        var thesisPdfs = await GetThesisPdfInfos(
-            context,
-            new(thesisPdfIds));
-        context.DataService<ThesisClassificationRepo>().Add(thesisPdf);
-
+        // TODO: Implement this kind of API instead
         // Load student data for future assignment.
         var assigner = assignerFactory.Load(context);
         // ThesisPdf -> Thesis
+        // Should find theses that exist and lack classification (see above)
         var assignedTheses = assigner.Assign(thesisPdfs);
         // ScannedImage -> Thesis
+        // Should find images that exist and are dirty or lack classification 
         var assignedImages = assigner.Assign(classifiedImages);
 
         var packagesBuilder = PackageCollection.CreateBuilder(context);
@@ -143,11 +156,11 @@ sealed class CliApp
         return;
     }
 
-    private static async ValueTask<List<ClassifiedThesisPdfInfo>> GetThesisPdfInfos(
+    private static async ValueTask<List<ThesisPdfInfo>> GetThesisPdfInfos(
         TaskExecutionContext context,
         DocumentBatch thesisPdfIds)
     {
-        var result = new List<ClassifiedThesisPdfInfo>();
+        var result = new List<ThesisPdfInfo>();
         foreach (var docId in thesisPdfIds)
         {
             var doc = context.Documents.Get(docId);

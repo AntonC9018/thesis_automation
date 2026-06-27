@@ -1,3 +1,6 @@
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
+
 namespace DocumentDatabase;
 
 public partial interface IDocumentEvents
@@ -6,7 +9,7 @@ public partial interface IDocumentEvents
     public void BasePathsReserved(int count);
 }
 
-public partial sealed class DocumentDb
+public sealed partial class DocumentDb
 {
     private static Reserved<T> Reserve<T, V>(
         List<V> storage, 

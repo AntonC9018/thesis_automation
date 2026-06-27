@@ -14,7 +14,9 @@ public readonly record struct PackageWriteResult(
     OptionalDocumentId PackageDocumentId,
     string? SkipReason);
 
-public sealed class PackageWriter
+public sealed class PackageWriter(
+    DocumentDb db,
+    ThesisWorkbookDomain uni)
 {
     private const float PdfImagePageScale = 4.27f;
 
@@ -30,17 +32,17 @@ public sealed class PackageWriter
             throw new InvalidOperationException("Package output base path must have a filesystem path.");
         }
 
-        foreach (var packageId in packages.Ids)
+        foreach (var package in packages)
         {
-            var package = packages[packageId];
-            var thesis = workbook.Theses[package.ThesisId];
-            var student = workbook.Students[thesis.StudentId];
-            var teacher = workbook.Teachers[thesis.TeacherId];
+            var thesis = uni.Theses[package.ThesisId];
+            var student = uni.Students[thesis.StudentId];
+            var teacher = uni.Teachers[thesis.TeacherId];
             var skipReason = GetPackageSkipReason(package);
             if (skipReason is not null)
             {
                 results.Add(new(
-                    PackageId: packageId,
+                    PackageId: package.PackageId,
+                    // Might exist!
                     PackageDocumentId: OptionalDocumentId.Null,
                     SkipReason: skipReason));
                 continue;
@@ -48,11 +50,11 @@ public sealed class PackageWriter
 
             var teacherDir = Path.Combine(
                 outputBasePath.Value,
-                PathSegmentSanitizer.Sanitize(teacher.DisplayName));
+                PathSegmentSanitizer.Sanitize(teacher.Name));
             Directory.CreateDirectory(teacherDir);
             var zipPath = Path.Combine(
                 teacherDir,
-                $"{PathSegmentSanitizer.Sanitize(student.DisplayName)}.zip");
+                $"{PathSegmentSanitizer.Sanitize(student.Name)}.zip");
 
             var zipDoc = db.EnsureDocument(new()
             {
@@ -61,8 +63,10 @@ public sealed class PackageWriter
                 FilePath = FilePath.CreateRelativeToBasePath(
                     basePath: outputBasePath,
                     fullFilePath: zipPath),
+                DocumentType = DocumentType.ScannedDocumentPackage,
             });
-            packageThesisLookup.Set(zipDoc.Id, package.ThesisId);
+            // TODO what is this for?
+            // packageThesisLookup.Set(zipDoc.Id, package.ThesisId);
             RegisterPackageRelations(
                 packageId: zipDoc.Id,
                 package: package,
@@ -76,10 +80,9 @@ public sealed class PackageWriter
             await using (var zipStream = new FileStream(zipPath, FileMode.Create, FileAccess.Write))
             using (var archive = new ZipArchive(zipStream, ZipArchiveMode.Create, leaveOpen: false))
             {
-                await using (var e = await OpenEntry(
-                                 archive,
-                                 "aviz.pdf",
-                                 cancellationToken))
+                Task<Stream> OpenEntry1(string val) => OpenEntry(archive, val, cancellationToken);
+
+                await using (var e = await OpenEntry1("aviz.pdf"))
                 {
                     await WriteImagesPdf(
                         pages: package.GetPages(ScannedThesisDocumentType.Aviz).Take(1),
@@ -87,10 +90,7 @@ public sealed class PackageWriter
                         cancellationToken: cancellationToken);
                 }
 
-                await using (var e = await OpenEntry(
-                                 archive,
-                                 "formular.pdf",
-                                 cancellationToken))
+                await using (var e = await OpenEntry1("formular.pdf"))
                 {
                     await WriteImagesPdf(
                         pages: package.GetPages(ScannedThesisDocumentType.Formular).Take(1),
@@ -98,10 +98,7 @@ public sealed class PackageWriter
                         cancellationToken: cancellationToken);
                 }
 
-                await using (var e = await OpenEntry(
-                                 archive,
-                                 "teza.pdf",
-                                 cancellationToken))
+                await using (var e = await OpenEntry1("teza.pdf"))
                 {
                     await WriteThesisPdf(
                         student: student,
@@ -112,7 +109,7 @@ public sealed class PackageWriter
             }
 
             results.Add(new(
-                PackageId: packageId,
+                PackageId: package.PackageId,
                 PackageDocumentId: zipDoc.Id,
                 SkipReason: null));
         }

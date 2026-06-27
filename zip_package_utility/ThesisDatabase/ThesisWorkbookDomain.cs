@@ -256,9 +256,9 @@ public sealed class PackageCollection
         return id;
     }
 
-    internal static object CreateBuilder(TaskExecutionContext context)
+    internal static PackageCollectionBuilder CreateBuilder(TaskExecutionContext context)
     {
-        throw new NotImplementedException();
+        return new(context);
     }
 
     public IEnumerable<PackageId> Ids
@@ -276,29 +276,44 @@ public sealed class PackageCollection
 public sealed class PackageCollectionBuilder(
     TaskExecutionContext _context)
 {
-    public void Add()
+    public void AddThesisPdfs(IEnumerable<ThesisAssignment> assignments)
+    {
+        _ = _context;
+        _ = assignments;
+    }
+
+    public void AddScannedImages(IEnumerable<ThesisAssignment> assignments)
+    {
+        _ = _context;
+        _ = assignments;
+    }
+
+    public PackageCollection Build()
+    {
+        return new();
+    }
 }
 
-public readonly record struct ClassifiedThesisPdfInfo(
+public readonly record struct ThesisPdfInfo(
     DocumentId DocumentId,
     TitlePages TitlePages);
 
 public sealed class ThesisDocumentAssignments
 {
-    private readonly Dictionary<LocalThesisId, ClassifiedThesisPdfInfo> _originalThesisPdfByThesis = new();
+    private readonly Dictionary<LocalThesisId, ThesisPdfInfo> _originalThesisPdfByThesis = new();
     private readonly Dictionary<LocalThesisId, List<ClassifiedPageInfo>> _scannedPagesByThesis = new();
     private readonly HashSet<LocalThesisId> _assignedThesisIds = new();
 
     public bool TryGetOriginalThesisPdf(
         LocalThesisId thesisId,
-        out ClassifiedThesisPdfInfo info)
+        out ThesisPdfInfo info)
     {
         return _originalThesisPdfByThesis.TryGetValue(thesisId, out info);
     }
 
     public void AssignOriginalThesisPdf(
         LocalThesisId thesisId,
-        ClassifiedThesisPdfInfo info)
+        ThesisPdfInfo info)
     {
         if (_originalThesisPdfByThesis.TryGetValue(thesisId, out var existing))
         {
@@ -334,7 +349,7 @@ public sealed class ThesisDocumentAssignments
         return _assignedThesisIds.OrderBy(x => x.Value);
     }
 
-    private static ClassifiedThesisPdfInfo Copy(ClassifiedThesisPdfInfo info)
+    private static ThesisPdfInfo Copy(ThesisPdfInfo info)
     {
         var copiedTitlePages = new TitlePages();
         copiedTitlePages.CopyFrom(info.TitlePages);

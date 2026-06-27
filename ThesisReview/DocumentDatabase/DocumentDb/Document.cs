@@ -1,3 +1,6 @@
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+
 namespace DocumentDatabase;
 
 public enum DocumentEventType
@@ -51,7 +54,7 @@ partial class DocumentDb
         _documents[index] = new(data);
         var id = new DocumentId(index);
         var ret = Get(id);
-        Events.DocumentAdded(ret);
+        Events.DocumentEvent(new(DocumentEventType.Added, ret));
         return ret;
     }
 
@@ -60,7 +63,7 @@ partial class DocumentDb
         ref var d = ref GetTempDataRef(id);
         Debug.Assert(!d.Data.HasValue);
         d = new(data);
-        Events.DocumentInitialized(Get(id));
+        Events.DocumentEvent(new(DocumentEventType.Initialized, Get(id)));
     }
 }
 

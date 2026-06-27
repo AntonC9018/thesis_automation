@@ -1,58 +1,76 @@
 using Common;
 using DocumentDatabase;
+using DocumentDatabase.Persistence.Abstractions;
 using ScheduleLib;
 using ThesisReview;
 using ThesisReview.Common;
 
 public readonly record struct SplitImage(
     DocumentId ImageId,
-    DocumentId SourceDocumentId);
+    DocumentId SourceDocumentId) : IComparable<SplitImage>
+{
+    public int CompareTo(SplitImage other)
+    {
+        return ImageId.CompareTo(other.ImageId);
+    }
+
+    public override int GetHashCode()
+    {
+        return ImageId.GetHashCode();
+    }
+}
 
 public readonly record struct SplitPdfIntoImagesCommand(
     DocumentBatch Pdfs,
     BasePathId Output);
 
+// TODO: Add class for mapping storage
+// TODO: Add loader for needed data from db, fill up storage with it
+// TODO: Add reader that stores the run results
+// TODO: Add support of this to persistence queue
 public sealed class ScannedPdfSplitterRuns(
-    TaskExecutionContext _context) : IRunWriter<SplitPdfToImagesResult>
+    IWriteDocumentDependencies _dependencies,
+    RelatedDocuments _relatedDocs) : IRunWriter<SplitPdfToImagesResult>
 {
-    public void Write(SplitPdfToImagesResult result)
+    public void WriteRunResult(
+        TaskExecutionContext context,
+        SplitPdfToImagesResult result)
     {
-        var dependencies = _context.DataService<IWriteDocumentDependencies>();
-        var relatedDocs = _context.DataService<RelatedDocuments>();
+        _ = context;
 
         foreach (var i in result.Items)
         {
-            dependencies
+            _dependencies
                 .Document(i.ImageId)
                 .DependsOn(i.SourceDocumentId);
-            relatedDocs.Add(i.ImageId, i.SourceDocumentId);
+            _relatedDocs.Add(i.ImageId, i.SourceDocumentId);
 
             // TODO: save the rest (depends on how we use it)
         }
     }
 }
 
-public interface IRunWriter<T>
+// TODO: Should append to this split results failed to classify from the previous runs.
+// 1. Run loader to load failed results (specific method), looking at run data.
+//    Should just return the split images to rerun.
+//    Only include documents marked as existing in the query.
+// 2. Make sure the documents exist and the source documents exist.
+//    Maybe should mark all non-existent documents before this to simplify this?
+// 3. Merge them with the split result from this run.
+public sealed class ImagesFailedClassificationLoader
 {
-    public void Write(T result);
-}
-
-public static class RunExtensions
-{
-    extension (TaskExecutionContext context)
+    public ValueTask<List<SplitImage>> Get(TaskExecutionContext context)
     {
-        public void RegisterRunResult<T>(T result)
-        {
-            var writer = context.DataService<IRunWriter<T>>();
-            writer.Write(result);
-        }
+        throw new NotImplementedException();
     }
 }
+
 
 public readonly record struct SplitPdfToImagesResult(
     List<SplitImage> Items);
 
-public sealed class ScannedPdfImageSplitter
+public sealed class ScannedPdfImageSplitter(
+    IRunWriter<SplitPdfToImagesResult> _runWriter)
 {
     private const float PdfImagePageScale = 4.27f;
 
@@ -105,7 +123,7 @@ public sealed class ScannedPdfImageSplitter
         result.SortBy(x => (x.SourceDocumentId, x.ImageId));
         var ret = new SplitPdfToImagesResult(result);
 
-        // context.WriteRunResult(ret);
+        _runWriter.WriteRunResult(context, ret);
         return ret;
     }
 }

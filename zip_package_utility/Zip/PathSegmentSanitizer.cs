@@ -1,5 +1,6 @@
 using System.Buffers;
 using System.Text;
+using ScheduleLib.Parsing;
 
 public static class PathSegmentSanitizer
 {
@@ -10,25 +11,35 @@ public static class PathSegmentSanitizer
         return SearchValues.Create(items);
     }
 
-    public static string Sanitize(string value)
+    public static string Sanitize(Name value)
     {
-        var builder = new StringBuilder(value.Length);
+        var builder = new StringBuilder();
         var lastWasSpace = false;
-        foreach (var c in value)
+        foreach (var field in new[]{ NameField.First, NameField.Last })
         {
-            var next = InvalidFileNameChars.Contains(c) ? '_' : c;
-            if (char.IsWhiteSpace(next))
+            foreach (var part in NameHelper.Field(value.Fields, field))
             {
-                if (!lastWasSpace)
+                if (part == null)
                 {
-                    builder.Append(' ');
+                    continue;
                 }
-                lastWasSpace = true;
-                continue;
-            }
+                foreach (var c in part)
+                {
+                    var next = InvalidFileNameChars.Contains(c) ? '_' : c;
+                    if (char.IsWhiteSpace(next))
+                    {
+                        if (!lastWasSpace)
+                        {
+                            builder.Append(' ');
+                        }
+                        lastWasSpace = true;
+                        continue;
+                    }
 
-            builder.Append(next);
-            lastWasSpace = false;
+                    builder.Append(next);
+                    lastWasSpace = false;
+                }
+            }
         }
 
         var sanitized = builder.ToString().Trim().Trim('.');

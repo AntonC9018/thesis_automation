@@ -1,3 +1,5 @@
+using ScheduleLib.Helper;
+
 namespace DocumentDatabase;
 
 public enum DocumentType
@@ -9,7 +11,7 @@ public enum DocumentType
     Aviz,
     Formular,
     AntiplagiatReport,
-    ZipPackage,
+    ScannedDocumentPackage,
 }
 
 public enum BasePathTag
@@ -21,7 +23,7 @@ public enum BasePathTag
     Aviz = DocumentType.Aviz,
     Formular = DocumentType.Formular,
     AntiplagiatReports = DocumentType.AntiplagiatReport,
-    ZipPackage = DocumentType.ZipPackage,
+    ZipPackage = DocumentType.ScannedDocumentPackage,
     Reserved1,
     AfterDocumentType = Reserved1,
     Reserved2,

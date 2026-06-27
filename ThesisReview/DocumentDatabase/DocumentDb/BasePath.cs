@@ -1,5 +1,7 @@
-namespace DocumentDatabase;
+using System.Diagnostics;
+using System.Diagnostics.CodeAnalysis;
 
+namespace DocumentDatabase;
 
 public enum BasePathEventType
 {
@@ -9,7 +11,9 @@ public enum BasePathEventType
 
 public readonly record struct BasePathEvent(
     BasePathEventType Type,
-    BasePathAccessor BasePath);
+    BasePathAccessor BasePath)
+{
+}
 
 partial interface IDocumentEvents
 {
@@ -34,7 +38,7 @@ partial class DocumentDb
         var id = _basePaths.Count;
         _basePaths.Add(basePath);
         var ret = GetBasePath(new(id));
-        Events.BasePathAdded(ret);
+        Events.BasePathEvent(new(BasePathEventType.Added, ret));
         return ret;
     }
 
@@ -97,12 +101,3 @@ public struct BasePathData
     };
 }
 
-public readonly struct BasePathAccessor(
-    BasePathId _id,
-    BasePathData _data)
-{
-    public BasePathId Id => _id;
-    public BasePathData Data => _data;
-    public readonly BasePath BasePath => _data.BasePath;
-    public readonly BasePathTag Tag => _data.Tag;
-}
