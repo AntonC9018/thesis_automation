@@ -50,8 +50,6 @@ public readonly record struct ErrorsAbstraction
 
 public sealed class TaskExecutionContext
 {
-    public required UniquePathDocumentDb Documents { get; init; }
-    public required ThesisWorkbookDomain Uni { get; init; }
     public required BaseExecutionContext Base { get; init; }
 
     // Generally should not be used in favor of DI or regular parameters.
@@ -66,51 +64,15 @@ public sealed class TaskExecutionContext
     public CancellationToken CancellationToken => Base.CancellationToken;
     public ErrorsAbstraction Errors => Base.Errors;
     public EventsAbstraction Events => Base.Events;
-
-    public NextFlushUpdateQueue FlushUpdateQueue { get; } = new();
-
-    // TODO: add scope support by pushing a new value here.
-    internal List<IDataService> DataServices { get; } = new();
-    internal List<DataSnapshot> Snapshots { get; } = new();
-    
-    // At the start, take snapshot of the db.
-    // Then on commit it's going to see what was added or changed and update the db with that.
-    // This should somehow consider all services.
-    public async ValueTask Flush()
-    {
-        foreach (var x in DataServices)
-        {
-            if (x is IBatchFlush flush)
-            {
-                flush.GetUpdates(this);
-            }
-        }
-        await FlushUpdateQueue.Flush();
-    }
-
-    // Data sets are services scoped to this context that have to be considered
-    // when committing data to the database.
-    public T DataService<T>() where T : class, IDataService
-    {
-        var ret = ServiceProvider.GetRequiredService<T>();
-        return ret;
-    }
 }
 
-public interface IDataService
+public static class TaskExecutionContextExtensions
 {
-}
-
-public readonly record struct DataSnapshot(object? Value);
-
-public interface IDataSnapshotProvider
-{
-    public DataSnapshot GetSnapshot();
-
-    // Should add the updates to context.NextFlushUpdateQueue
-    public void GetUpdates(
-        TaskExecutionContext context,
-        DataSnapshot snapshot);
+    extension (TaskExecutionContext self)
+    {
+        public UniquePathDocumentDb Documents => self.ServiceProvider.GetRequiredService<UniquePathDocumentDb>();
+        public ThesisWorkbookDomain Uni => self.ServiceProvider.GetRequiredService<ThesisWorkbookDomain>();
+    }
 }
 
 public readonly record struct NextFlushUpdateQueue
@@ -121,78 +83,48 @@ public readonly record struct NextFlushUpdateQueue
     }
 }
 
-public interface IBatchFlush : IDataService
+public interface IBatchFlush : IPersistenceWriter
 {
     // Should add the updates to context.NextFlushUpdateQueue
     public void GetUpdates(TaskExecutionContext context);
 }
 
+public interface IPersistenceWriter
+{
+}
+
+public interface IPersistenceQueue
+{
+    public bool Accept(
+        TaskExecutionContext context,
+        IPersistenceReader reader);
+    public ValueTask Flush(
+        TaskExecutionContext context);
+}
+
+public sealed class PersistenceHandlersTracker
+{
+    // TODO: add scope support by pushing a new value here.
+    internal List<IPersistenceWriter> DataServices { get; } = new();
+}
+
+
 public static class DataServiceRegistration
 {
     extension (IServiceCollection services)
     {
-        private static void AddToContext(IServiceProvider sp, IDataService obj)
+        private static void Track(IServiceProvider sp, IPersistenceWriter obj)
         {
-            var ctx = sp.GetRequiredService<TaskExecutionContext>();
+            var ctx = sp.GetRequiredService<PersistenceHandlersTracker>();
             ctx.DataServices.Add(obj);
-            ctx.Snapshots.Add(new());
         }
 
-#if false
-        public void EnableDataServices()
+        public void AddPersistenceHandler<T>() where T : class, IPersistenceWriter
         {
-            var marker = typeof(IDataService);
-            var count = services.Count;
-            for (int i = 0; i < count; i++)
-            {
-                var service = services[i];
-                if (service.ImplementationType is { } implType)
-                {
-                    if (implType.IsAssignableTo(marker))
-                    {
-                        if (service.Lifetime != ServiceLifetime.Scoped)
-                        {
-                            throw new InvalidOperationException(
-                                $"Service {implType} must be scoped, because it's a data service!");
-                        }
-                        Wrap();
-                    }
-                }
-                else
-                {
-                }
-
-                void Wrap()
-                {
-                    var fac = service.ImplementationFactory;
-                    services[i] = new(
-                        serviceType: service.ServiceType,
-                        factory: sp =>
-                        {
-                            object ret;
-                            if (fac is not null)
-                            {
-                                ret = fac(sp);
-                            }
-                            else
-                            {
-                                ret = ActivatorUtilities.CreateInstance(sp, implType);
-                            }
-                            AddToContext(sp, ret);
-                            return ret;
-                        },
-                        lifetime: service.Lifetime);
-                }
-            }
-        }
-#endif
-
-        public void AddDataService<T>() where T : class, IDataService
-        {
-            services.AddScoped<T>(sp =>
+            services.AddScoped(sp =>
             {
                 var ret = ActivatorUtilities.CreateInstance<T>(sp);
-                AddToContext(sp, ret);
+                Track(sp, ret);
                 return ret;
             });
         }

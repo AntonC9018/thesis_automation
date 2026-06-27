@@ -3,6 +3,7 @@ using DocumentDatabase;
 
 namespace ThesisReview;
 
+// Checks that it's sorted in debug.
 public readonly record struct DocumentBatch(IEnumerable<DocumentId> Ids)
 {
     public IEnumerator<DocumentId> GetEnumerator()

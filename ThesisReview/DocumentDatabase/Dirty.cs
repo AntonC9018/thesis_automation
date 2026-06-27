@@ -1,19 +1,44 @@
-using System.Collections.ObjectModel;
-
 namespace DocumentDatabase;
+
+public interface IDirtyEvents
+{
+    public void DocumentSetDirty(DocumentId id, bool value);
+}
 
 public readonly struct DirtyDocuments(HashSet<DocumentId> _dirty)
 {
     public IReadOnlySet<DocumentId> Value => _dirty;
 }
 
-public sealed class DirtyDocumentsDb
+public sealed class DirtyDocumentsDb(
+    IDirtyEvents _events) 
+    : IDataService
 {
     private HashSet<DocumentId> _dirty = new();
 
-    public bool SetDirty(DocumentId id)
+    /// <summary>
+    /// Returns true if the dirtiness changed.
+    /// </summary>
+    public bool SetDirty(DocumentId id, bool value = true)
     {
-        return _dirty.Add(id);
+        if (Impl())
+        {
+            _events.DocumentSetDirty(id);
+            return true;
+        }
+        return false;
+
+        bool Impl()
+        {
+            if (value)
+            {
+                return _dirty.Add(id);
+            }
+            else
+            {
+                return _dirty.Remove(id);
+            }
+        }
     }
     public bool GetDirty(DocumentId id)
     {

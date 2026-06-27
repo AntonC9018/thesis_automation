@@ -1,10 +1,23 @@
 namespace DocumentDatabase;
 
+public interface IDocumentDependencyEvents
+{
+    public void DependencySet(
+        DocumentId dependent,
+        DocumentId dependency);
+}
+
 public interface IWriteDocumentDependencies
 {
     internal void SetDependency(
         DocumentId dependency,
         DocumentId dependent);
+}
+
+public interface IReadDocumentDependencies
+{
+    public DocumentDependencies GetDependencies(DocumentId document);
+    public DocumentDependents GetDependents(DocumentId document);
 }
 
 public struct DocumentDependencyBuilder(
@@ -36,13 +49,7 @@ public readonly struct DocumentDependents(HashSet<DocumentId> _set)
     public HashSet<DocumentId>.Enumerator GetEnumerator() => _set.GetEnumerator();
 }
 
-public interface IReadDocumentDependencies
-{
-    public DocumentDependencies GetDependencies(DocumentId document);
-    public DocumentDependents GetDependents(DocumentId document);
-}
-
-public sealed class DocumentDependenciesService :
+public sealed class DocumentDependenciesService(IDocumentDependencyEvents _events) :
     IWriteDocumentDependencies,
     IReadDocumentDependencies
 {
@@ -58,6 +65,9 @@ public sealed class DocumentDependenciesService :
 
     public void SetDependency(DocumentId dependency, DocumentId dependent)
     {
+        _events.DependencySet(
+            dependency: dependency,
+            dependent: dependent);
         throw new NotImplementedException();
     }
 }

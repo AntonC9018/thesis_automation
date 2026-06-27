@@ -9,7 +9,6 @@ using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
 using Tesseract;
-using ThesisReview.Common;
 
 public sealed class ScannedThesisDocumentsRecognizer : IDisposable
 {
