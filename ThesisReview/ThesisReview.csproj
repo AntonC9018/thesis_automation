@@ -1,7 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
     <PropertyGroup>
-        <TargetFramework>net10.0</TargetFramework>
         <OutputType>Library</OutputType>
     </PropertyGroup>
 
@@ -12,8 +11,6 @@
         <PackageReference Include="PdfPig" Version="0.1.14" />
         <PackageReference Include="Microsoft.Office.Interop.Word" Version="15.0.4797.1004" />
         <PackageReference Include="MSOfficeCore.Interop" Version="15.0.2" />
-        <PackageReference Include="Microsoft.Extensions.DependencyInjection.Abstractions" Version="$(ExtensionsVersion)" />
         <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="$(ExtensionsVersion)" />
-        <PackageReference Include="Microsoft.Extensions.Options" Version="$(ExtensionsVersion)" />
     </ItemGroup>
 </Project>
