@@ -12,7 +12,6 @@ public readonly struct DirtyDocuments(HashSet<DocumentId> _dirty)
 
 public sealed class DirtyDocumentsDb(
     IDirtyEvents _events) 
-    : IDataService
 {
     private HashSet<DocumentId> _dirty = new();
 
@@ -23,7 +22,7 @@ public sealed class DirtyDocumentsDb(
     {
         if (Impl())
         {
-            _events.DocumentSetDirty(id);
+            _events.DocumentSetDirty(id, value);
             return true;
         }
         return false;

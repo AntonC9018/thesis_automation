@@ -274,7 +274,7 @@ public sealed class PackageCollection
 }
 
 public sealed class PackageCollectionBuilder(
-    TaskExecutionContext _context)
+    TaskExecutionContext _context) : IDisposable
 {
     public void AddThesisPdfs(IEnumerable<ThesisAssignment> assignments)
     {
@@ -288,9 +288,19 @@ public sealed class PackageCollectionBuilder(
         _ = assignments;
     }
 
-    public PackageCollection Build()
+    public ValueTask<PackageCollection> Build()
     {
+        // TODO: Load manual assignments of theses that are referenced to any document that's going to end up in the package
+        // TODO: Load assignments for any document that is linked to the theses that need updating (ones that are listed among the images and theses pdfs)
+        // TODO: Load latest classification data / manual classification data.
+        // TODO: Make sure packages that need to be regenerated are marked as dirty.
+        // TODO: Build up the packages.
         return new();
+    }
+
+    public void Dispose()
+    {
+        throw new NotImplementedException();
     }
 }
 

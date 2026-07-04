@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using CommandDotNet;
 using Common;
 using DocumentDatabase;
@@ -60,7 +61,10 @@ sealed class CliApp
         PackageWriter packageWriter,
         PersistanceQueueRunner persistance,
         ThesisToDocumentAssigner thesisToDocumentAssigner,
-        ImagesFailedClassificationLoader imagesFailedClassificationLoader)
+        SplitImagesLoader imagesFailedClassificationLoader,
+        ThesisPdfWithoutAssignmentLoader failedThesisDocumentLoader,
+        DirtyDocumentsDb dirtyDocuments,
+        AssignerFactory assignerFactory)
     {
         var imported = await importer.ImportAll(
             context,
@@ -77,68 +81,53 @@ sealed class CliApp
         var packageOutputId = context.FindOutputPath(BasePathTag.ZipPackage);
         await persistance.Flush(context);
 
-        // {
-        //     var dirty = context.DataSet<DirtyDocumentsDb>();
-        //     var thesisRelations = context.DataSet<>();
-        //     var pdfs = context.Documents.GetDocumentsWithType([DocumentType.ScannedPdf])
-        //         .Where(x => dirty.GetDirty(x.Id))
-        //         .
-        // }
-        {
-            var pdfs = imported[DocumentType.ScannedPdf].NewOrUpdated;
-            var pdfsBatch = new DocumentBatch(pdfs);
-            var splitCommand = new SplitPdfIntoImagesCommand(pdfsBatch, scannedImagesOutputId);
-            // TODO: Do the same, find documents that failed splitting
-            var splitResult = await pdfSplitter.SplitToImages(context, splitCommand);
-            var additionalImagesToClassify = await imagesFailedClassificationLoader.Get(context);
-            var imagesToClassify = splitResult.Items.MergeSorted(
-                additionalImagesToClassify,
-                MergeDuplicateBehavior.KeepFirst);
-            var classificationResult = await imageClassifier.Classify(context, imagesToClassify);
-            await persistance.Flush(context);
-        }
-        {
-            // TODO:
-            // What needs reassignment:
-            // 1. All dirty
-            // 2. All ones that don't have an assignment yet
-            // currently, only assigning new or updated
-            var thesisPdfs = imported[DocumentType.ThesisPdf].NewOrUpdated;
-            var matcher = StudentNameMatcher.Create(context, uni.Students);
-            var thesisPdfInfos = await GetThesisPdfInfos(context, new(thesisPdfs));
-            var result = thesisToDocumentAssigner.Assign(
-                context,
-                matcher,
-                thesisPdfInfos);
-            await persistance.Flush(context);
-        }
+        var newlyClassifiedImages = await SplitAndClassifyImages(
+            imported[DocumentType.ScannedPdf].NewOrUpdated,
+            context,
+            scannedImagesOutputId,
+            pdfSplitter,
+            imagesFailedClassificationLoader,
+            imageClassifier);
+        var thesesToAssign = Helper.SelectChangedDocuments(
+            context,
+            );
+
+        await persistance.Flush(context);
 
         // 1. Ignore old document that have been overtaken
         // 2. Find old documents and files they produced
         // 3. Remove dependencies on old documents, add dependency on new document
         // 4. Only consider last matching.
 
-        // TODO: Implement this kind of API instead
-        // Load student data for future assignment.
-        var assigner = assignerFactory.Load(context);
-        // ThesisPdf -> Thesis
-        // Should find theses that exist and lack classification (see above)
-        var assignedTheses = assigner.Assign(thesisPdfs);
-        // ScannedImage -> Thesis
-        // Should find images that exist and are dirty or lack classification 
-        var assignedImages = assigner.Assign(classifiedImages);
+        // TODO: Get as argument maybe.
+        LocalThesisId[] forceChangeThesisIds = [];
+        UnassignThesesFromDocuments(forceChangeThesisIds);
 
-        var packagesBuilder = PackageCollection.CreateBuilder(context);
-        packagesBuilder.AddThesisPdfs(assignedTheses);
-        packagesBuilder.AddScannedImages(assignedImages);
+
+
+        // TODO: Implement this kind of API instead
+        await using var assigner = assignerFactory.CreateAssigner(context);
+
+        // TODO: Check if the file exists on disk, if not, add error to sink and skip that.
+
+        // ThesisPdf -> Thesis
+        var newlyAssignedTheses = assigner.AssignThesesToThesisPdfs(thesesToAssign.Ids);
+        // ScannedImage -> Thesis
+        var newlyAssignedImages = assigner.AssignThesesToClassifiedImages(newlyClassifiedImages.Items);
+
+        using var packagesBuilder = PackageCollection.CreateBuilder(context);
+        packagesBuilder.AddThesisPdfs(newAssignedTheses);
+        packagesBuilder.AddScannedImages(newAssignedImages);
         // Incomplete packages are not output.
-        var packages = packagesBuilder.Build();
+        var packages = await packagesBuilder.Build();
 
         // In the end, we end up with only clean packages that have all documents without errors output.
         var packageResults = await packageWriter.WritePackages(
             context,
             packages: packages,
             outputBasePathId: packageOutputId);
+        // Save the changes
+        await persistance.Flush(context);
 
         // For now, log errors as the very last step.
         // This can be later changed to flushing the errors after each operation
@@ -156,46 +145,251 @@ sealed class CliApp
         return;
     }
 
-    private static async ValueTask<List<ThesisPdfInfo>> GetThesisPdfInfos(
-        TaskExecutionContext context,
-        DocumentBatch thesisPdfIds)
-    {
-        var result = new List<ThesisPdfInfo>();
-        foreach (var docId in thesisPdfIds)
-        {
-            var doc = context.Documents.Get(docId);
-            TitlePages titlePages;
-            {
-                using var fileStream = doc.OpenReadStream();
-                titlePages = await ThesisTitlePageReader.ReadTitlePages(fileStream);
-            }
-            result.Add(new(
-                DocumentId: docId,
-                TitlePages: titlePages));
-        }
+    public readonly record struct classificationResult
 
-        return result;
-    }
-
-    public async Task SplitPdfPagesIntoImages(
+    private static async Task<ScannedImageBatchClassificationResult> SplitAndClassifyImages(
+        IEnumerable<DocumentId> explicitScannedPdfs,
         TaskExecutionContext context,
-        SplitPdfPagesArguments args,
-        ScannedPdfImageSplitter splitter)
+        BasePathId outputPathId,
+        ScannedPdfImageSplitter splitter,
+        SplitImagesLoader imagesFailedClassificationLoader,
+        IChangedDocumentLoader<> classificationLoader,
+        IChangedDocumentWriter<SourceScannedPdfId> resultsWriter,
+        ScannedThesisDocumentClassifier imageClassifier)
     {
-        var scannedPdfIds = context.ImportRecursive(
-            inputPaths: args.ScansPaths,
-            basePathTag: BasePathTag.ScannedPdf,
-            format: DocumentFormat1.Pdf);
-        var outputDirId = context.Documents.EnsureOutputBasePath(
-            path: args.OutputDir,
-            tag: BasePathTag.ScannedImage,
-            clean: true);
-        await splitter.SplitToImages(
+        var changedScannedImages = await Helper.SelectChangedDocuments(
             context,
-            scannedPdfIds: new(scannedPdfIds),
-            outputBasePathId: outputDirId);
+            imagesFailedClassificationLoader,
+            explicitScannedPdfs,
+            DocumentType.ScannedImage);
+
+        var pdfsBatch = new DocumentBatch(changedScannedImages.Ids);
+        var splitCommand = new SplitPdfIntoImagesCommand(pdfsBatch, outputPathId);
+        // TODO: Do the same, find documents that failed splitting
+        var splitResult = await splitter.SplitToImages(context, splitCommand);
+
+        // Here, write other tables (done by IRunWriter currently, which is ok? idk):
+        // - runs
+        // - dependencies
+        // - related documents
+
+        var changeCommands = Helper.GetDocumentChangeCommands(
+            context,
+            changedScannedImages,
+            splitResult.Items.SelectDocumentData(
+                x => x.ImageId,
+                x => new SourceScannedPdfId(x.SourceDocumentId)),
+            EqualityComparer<SourceScannedPdfId>.Default);
+
+        // This should mark dependent documents that have actually changed for real.
+        // using the general dependency system.
+        // Is it fine though? TODO: Think about all dependency types here.
+        await resultsWriter.WriteDocumentChanges(context, changeCommands);
+
+
+
+        var classficationIds = await Helper.SelectChangedDocuments(
+            context,
+            imagesFailedClassificationLoader,
+            explicitScannedPdfs,
+            DocumentType.ScannedImage);
+        var additionalImagesToClassify = await imagesFailedClassificationLoader.Get(context);
+        var imagesToClassify = splitResult.Items.MergeSorted(
+            additionalImagesToClassify,
+            MergeDuplicateBehavior.KeepFirst);
+        var classificationResult = await imageClassifier.Classify(context, imagesToClassify);
+        return classificationResult;
     }
 }
+
+public readonly record struct DocumentData<TAdditionalData>(
+    DocumentId Id,
+    TAdditionalData Data);
+public readonly record struct OptionalDocumentData<TAdditionalData>(
+    DocumentId Id,
+    TAdditionalData? Data,
+    bool HasData);
+
+public readonly record struct SelectChangedDocumentsResult<TAdditionalData>(
+    // Ordered by document id
+    IEnumerable<DocumentId> Ids,
+    // Ordered by document id
+    // The ids here are guaranteed to be in Ids as well
+    IEnumerable<DocumentData<TAdditionalData>> ExistingDocumentsData)
+{
+    public readonly IEnumerable<OptionalDocumentData<TAdditionalData>> AllDocuments()
+    {
+        using var idE = Ids.GetEnumerator();
+        using var dataE = ExistingDocumentsData.GetEnumerator().RememberIsDone();
+        dataE.MoveNext();
+
+        while (idE.MoveNext())
+        {
+            var id = idE.Current;
+            TAdditionalData? data = default;
+            bool hasData = false;
+            if (!dataE.IsDone)
+            {
+                var c = dataE.Current;
+                if (c.Id == id)
+                {
+                    data = c.Data;
+                    hasData = true;
+                    dataE.MoveNext();
+                }
+            }
+            yield return new(id, data, hasData);
+        }
+        Debug.Assert(dataE.IsDone);
+    }
+}
+
+public interface IChangedDocumentLoader<TAdditionalData>
+{
+    public ValueTask<SelectChangedDocumentsResult<TAdditionalData>> GetChangedDocuments(
+        TaskExecutionContext context,
+        IEnumerable<DocumentId> idsToInclude);
+}
+
+public interface IChangedDocumentWriter<T>
+{
+    public ValueTask WriteDocumentChanges(
+        TaskExecutionContext context,
+        IEnumerable<DocumentCommand<T>> command);
+}
+
+public static class Helper
+{
+    public static async Task<SelectChangedDocumentsResult<TAdditionalData>> 
+        SelectChangedDocuments<TAdditionalData>(
+
+        TaskExecutionContext context,
+        IChangedDocumentLoader<TAdditionalData> loader,
+        IEnumerable<DocumentId> explicitlyChanged,
+        DocumentType documentType)
+
+    {
+        var mergeHelper = new MergeHelper<DocumentId>();
+        mergeHelper.Add(explicitlyChanged);
+
+        IEnumerable<DocumentId> KeepThisType(IEnumerable<DocumentId> input)
+        {
+            var db = context.Documents;
+            return input.Where(x => db.Get(x).DocumentType == documentType);
+        }
+
+        DocumentId[] forceRebuild = [];
+        mergeHelper.Add(KeepThisType(forceRebuild));
+
+        DocumentId[] needsReassignmentBecauseOfDependencyChange = [];
+        mergeHelper.Add(KeepThisType(needsReassignmentBecauseOfDependencyChange));
+
+        // We still need to know if those documents will actually change.
+        // So we need to load that as well.
+        var changedDocuments = await loader.GetChangedDocuments(context, mergeHelper.Values);
+        mergeHelper.Add(changedDocuments.Ids);
+
+        return new(
+            mergeHelper.Values,
+            changedDocuments.ExistingDocumentsData);
+    }
+
+    // TODO: put on a builder so the output can be typed
+    public static IEnumerable<DocumentData<TResult>> SelectDocumentData<TSource, TResult>(
+        this IEnumerable<TSource> input,
+        Func<TSource, DocumentId> idSelector,
+        Func<TSource, TResult> dataSelector)
+    {
+        return input.Select(x =>
+        {
+            var id = idSelector(x);
+            var data = dataSelector(x);
+            return new DocumentData<TResult>(id, data);
+        });
+    }
+
+    internal static IEnumerable<DocumentCommand<T>> GetDocumentChangeCommands<T>(
+        TaskExecutionContext context,
+        SelectChangedDocumentsResult<T> existingData,
+        IEnumerable<DocumentData<T>> newData,
+        IEqualityComparer<T> comparer)
+    {
+        _ = context;
+        using var existingE = existingData.AllDocuments().GetEnumerator().RememberIsDone();
+        using var newE = newData.GetEnumerator().RememberIsDone();
+
+        while (true)
+        {
+            if (existingE.IsDone && newE.IsDone)
+            {
+                yield break;
+            }
+            if (existingE.IsDone)
+            {
+                var n = newE.Current;
+                yield return new(
+                    Document: n.Id,
+                    OldData: default,
+                    NewData: n.Data,
+                    Type: DocumentCommandType.Create);
+                newE.MoveNext();
+                continue;
+            }
+            if (newE.IsDone)
+            {
+                var e = existingE.Current;
+                yield return new(
+                    Document: e.Id,
+                    OldData: e.Data,
+                    NewData: default,
+                    Type: DocumentCommandType.Keep);
+                existingE.MoveNext();
+                continue;
+            }
+
+            {
+                var e = existingE.Current;
+                var n = newE.Current;
+                if (comparer.Equals(e.Data, n.Data))
+                {
+                    yield return new(
+                        Document: e.Id,
+                        OldData: e.Data,
+                        NewData: n.Data,
+                        Type: DocumentCommandType.Replace);
+                }
+            }
+        }
+    }
+}
+
+// TODO: Maybe add an updated fields mask
+public readonly record struct DocumentCommand<T>(
+    DocumentId Document,
+    T? OldData,
+    T? NewData,
+    DocumentCommandType Type);
+
+public enum DocumentCommandType
+{
+    Create,
+    Replace,
+    Keep,
+}
+
+
+public struct MergeHelper<T>() where T : IComparable<T>
+{
+    public IEnumerable<T> Values = Array.Empty<T>();
+
+    public void Add(
+        IEnumerable<T> items,
+        MergeDuplicateBehavior duplicateBehavior = MergeDuplicateBehavior.KeepFirst)
+    {
+        Values = Values.MergeSorted(items, duplicateBehavior);
+    }
+}
+
 
 sealed class SplitPdfPagesArguments : IArgumentModel
 {

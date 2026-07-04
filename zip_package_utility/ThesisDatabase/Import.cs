@@ -578,3 +578,19 @@ public static class DocumentImportHelper
         }
     }
 }
+
+public static class DitryDocumentExtensions
+{
+    extension (DirtyDocumentsDb db)
+    {
+        public static IEnumerable<DocumentId> GetDirtyDocumentsWithType(
+            DocumentDb documents,
+            DocumentType type)
+        {
+            var dirty = documents.GetDocumentsWithType([DocumentType.ThesisPdf])
+                .Where(x => db.GetDirty(x.Id))
+                .Select(x => x.Id);
+            return dirty;
+        }
+    }
+}

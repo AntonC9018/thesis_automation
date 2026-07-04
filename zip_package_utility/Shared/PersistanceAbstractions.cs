@@ -1,4 +1,6 @@
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using ScheduleLib.DependencyInjection;
 
 namespace DocumentDatabase.Persistence.Abstractions;
 
@@ -68,9 +70,35 @@ public static class DataServiceRegistration
     }
 }
 
-public interface IRunWriter<T> : IPersistenceWriter
+public interface IRunWriterHandlerBase
+{
+}
+
+public interface IRunWriterHandler<T> : IRunWriter<T>, IRunWriterHandlerBase
+{
+}
+
+public interface IRunWriterBase
+{
+}
+
+public interface IRunWriter<T> : IPersistenceWriter, IRunWriterBase
 {
     public void WriteRunResult(TaskExecutionContext context, T result);
+}
+
+public sealed class AggregatedRunWriter<T>(
+    IEnumerable<IRunWriterHandler<T>> handlers) : IRunWriter<T>
+{
+    private readonly IRunWriterHandler<T>[] _handlers = handlers.ToArray();
+
+    public void WriteRunResult(TaskExecutionContext context, T result)
+    {
+        foreach (var h in _handlers)
+        {
+            h.WriteRunResult(context, result);
+        }
+    }
 }
 
 public static class RunExtensions
@@ -81,6 +109,30 @@ public static class RunExtensions
         {
             var writer = context.ServiceProvider.GetRequiredService<IRunWriter<T>>();
             writer.WriteRunResult(context, result);
+        }
+    }
+
+    extension (IServiceCollection services)
+    {
+        public void AddRunHandler<T>() 
+            where T : class, IRunWriterHandlerBase
+        {
+            services.RegisterRequiredImplementationsOfGenericService<T>(
+                typeof(IRunWriterHandlerBase),
+                typeof(IRunWriterHandler<>),
+                ServiceLifetime.Transient);
+
+            var implementedServices = typeof(T)
+                .GetImplementationsOfGenericType(typeof(IRunWriterHandler<>));
+            foreach (var x in implementedServices)
+            {
+                var arg = x.GetGenericArguments()[0];
+                var d = new ServiceDescriptor(
+                    typeof(IRunWriter<>).MakeGenericType(arg),
+                    typeof(AggregatedRunWriter<>).MakeGenericType(arg),
+                    ServiceLifetime.Scoped);
+                services.TryAdd(d);
+            }
         }
     }
 }

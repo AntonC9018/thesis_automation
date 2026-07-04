@@ -1315,7 +1315,10 @@ public sealed class ScannedThesisDocumentClassifierRunWriter
 
 public sealed class ScannedThesisDocumentClassifierRunLoader
 {
-    public List<ScannedImageBatchClassificationResult>
+    public List<ScannedImageBatchClassificationResult> Get(
+        TaskExecutionContext context)
+    {
+    }
 }
 
 public sealed class ScannedThesisDocumentClassifier(

@@ -11,11 +11,14 @@ public readonly record struct AmbiguousDocumentError(
     string SourceText,
     DocumentId FileId);
 
+
 // See adjacent files, should work in a similar way.
 public sealed class ClassifiedPageStudentAssignmentService(
     RelatedDocuments relatedDocuments,
     DocumentThesisLookup documentThesisLookup)
 {
+    public readonly record struct Sink(TaskExecutionContext context);
+
     public void AssignClassifiedPagesToTheses(
         TaskExecutionContext context,
         IReadOnlyList<ClassifiedPageInfo> classifiedPages,

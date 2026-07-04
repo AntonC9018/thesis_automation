@@ -1,9 +1,10 @@
 using System.Text.RegularExpressions;
 using System.Diagnostics;
 using ScheduleLib.Helper;
-using ThesisReview;
 using UglyToad.PdfPig;
 using UglyToad.PdfPig.Content;
+
+namespace ThesisReview;
 
 public sealed record ThesisTitlePageData
 {

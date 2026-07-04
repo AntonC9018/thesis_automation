@@ -28,9 +28,9 @@ public readonly record struct SplitPdfIntoImagesCommand(
 // TODO: Add loader for needed data from db, fill up storage with it
 // TODO: Add reader that stores the run results
 // TODO: Add support of this to persistence queue
-public sealed class ScannedPdfSplitterRuns(
+public sealed class ScannedPdfSplitterDependencyWriter(
     IWriteDocumentDependencies _dependencies,
-    RelatedDocuments _relatedDocs) : IRunWriter<SplitPdfToImagesResult>
+    RelatedDocuments _relatedDocs) : IRunWriterHandler<SplitPdfToImagesResult>
 {
     public void WriteRunResult(
         TaskExecutionContext context,
@@ -44,26 +44,29 @@ public sealed class ScannedPdfSplitterRuns(
                 .Document(i.ImageId)
                 .DependsOn(i.SourceDocumentId);
             _relatedDocs.Add(i.ImageId, i.SourceDocumentId);
-
-            // TODO: save the rest (depends on how we use it)
         }
     }
 }
 
-// TODO: Should append to this split results failed to classify from the previous runs.
-// 1. Run loader to load failed results (specific method), looking at run data.
-//    Should just return the split images to rerun.
-//    Only include documents marked as existing in the query.
-// 2. Make sure the documents exist and the source documents exist.
-//    Maybe should mark all non-existent documents before this to simplify this?
-// 3. Merge them with the split result from this run.
-public sealed class ImagesFailedClassificationLoader
+public readonly record struct SourceScannedPdfId(DocumentId Id);
+
+public sealed class SplitImagesLoader : IChangedDocumentLoader<SourceScannedPdfId>
 {
-    public ValueTask<List<SplitImage>> Get(TaskExecutionContext context)
+    public ValueTask<SelectChangedDocumentsResult<SourceScannedPdfId>> GetChangedDocuments(
+        TaskExecutionContext context,
+        IEnumerable<DocumentId> idsToInclude)
     {
+        // TODO:
+        // 1. see if all the ids are already in cache
+        // 2. load ids that aren't in cache
+        // 3. will have the new records returned sorted, and the existing documents can be indexed / are also sorted.
         throw new NotImplementedException();
     }
 }
+
+public readonly record struct 
+
+public sealed class ImageClassificationLoader : IChangedDocumentLoader<>
 
 
 public readonly record struct SplitPdfToImagesResult(

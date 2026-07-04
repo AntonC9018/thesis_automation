@@ -38,6 +38,8 @@ public readonly record struct ThesisAssignmentErrorSink(
     }
 }
 
+public sealed class Thesis
+
 public sealed class ThesisToDocumentAssigner(
     [param: FromKeyedServices(NameMappingKeys.Student)] INameRemapper _nameRemapper,
     ThesisWorkbookDomain _uni,

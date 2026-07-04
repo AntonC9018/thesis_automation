@@ -1,6 +1,8 @@
 using UglyToad.PdfPig;
 using UglyToad.PdfPig.Rendering.Skia;
 
+namespace ThesisReview;
+
 public delegate string RegisterOutput(
     int pageNumber);
 

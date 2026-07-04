@@ -16,14 +16,17 @@ public readonly record struct PackageWriteResult(
 
 public sealed class PackageWriter(
     DocumentDb db,
-    ThesisWorkbookDomain uni)
+    ThesisWorkbookDomain uni,
+    RelatedDocuments relatedDocuments,
+    RelatedPaths relatedPaths,
+    IWriteDocumentDependencies writeDepedendencies)
 {
     private const float PdfImagePageScale = 4.27f;
 
     public async Task<IReadOnlyList<PackageWriteResult>> WritePackages(
+        TaskExecutionContext context,
         IEnumerable<ScannedThesisDocumentsPackage> packages,
-        BasePathId outputBasePathId,
-        CancellationToken cancellationToken)
+        BasePathId outputBasePathId)
     {
         var results = new List<PackageWriteResult>();
         var outputBasePath = db.Get(outputBasePathId).BasePath;
@@ -80,14 +83,14 @@ public sealed class PackageWriter(
             await using (var zipStream = new FileStream(zipPath, FileMode.Create, FileAccess.Write))
             using (var archive = new ZipArchive(zipStream, ZipArchiveMode.Create, leaveOpen: false))
             {
-                Task<Stream> OpenEntry1(string val) => OpenEntry(archive, val, cancellationToken);
+                Task<Stream> OpenEntry1(string val) => OpenEntry(archive, val, context.CancellationToken);
 
                 await using (var e = await OpenEntry1("aviz.pdf"))
                 {
                     await WriteImagesPdf(
                         pages: package.GetPages(ScannedThesisDocumentType.Aviz).Take(1),
                         output: e,
-                        cancellationToken: cancellationToken);
+                        cancellationToken: context.CancellationToken);
                 }
 
                 await using (var e = await OpenEntry1("formular.pdf"))
@@ -95,7 +98,7 @@ public sealed class PackageWriter(
                     await WriteImagesPdf(
                         pages: package.GetPages(ScannedThesisDocumentType.Formular).Take(1),
                         output: e,
-                        cancellationToken: cancellationToken);
+                        cancellationToken: context.CancellationToken);
                 }
 
                 await using (var e = await OpenEntry1("teza.pdf"))
@@ -104,7 +107,7 @@ public sealed class PackageWriter(
                         student: student,
                         package: package,
                         output: e,
-                        cancellationToken: cancellationToken);
+                        cancellationToken: context.CancellationToken);
                 }
             }
 
@@ -126,40 +129,40 @@ public sealed class PackageWriter(
         return Task.FromResult(archive.CreateEntry(name).Open());
     }
 
+    // This should be in a IRunWriterHandler<PackageWriteResult>
     private void RegisterPackageRelations(
         DocumentId packageId,
         ScannedThesisDocumentsPackage package,
         BasePathId outputBasePathId)
     {
-        var originalThesisPdfId = package.OriginalThesisPdfId.Id;
+        var originalThesisPdfId = package.OriginalThesisPdfId;
         relatedDocuments.Add(packageId, originalThesisPdfId);
         relatedPaths.Add(
-            a: db.Get(originalThesisPdfId).BasePathId,
-            b: outputBasePathId);
+            db.Get(originalThesisPdfId).BasePathId,
+            outputBasePathId);
+
+        var packageDep = writeDepedendencies.Document(packageId);
+        packageDep.DependsOn(package.OriginalThesisPdfId);
 
         foreach (var imageId in package.GetAllPackageImageIds())
         {
             relatedDocuments.Add(packageId, imageId);
             var imageDoc = db.Get(imageId);
             relatedPaths.Add(
-                a: imageDoc.BasePathId,
-                b: outputBasePathId);
+                imageDoc.BasePathId,
+                outputBasePathId);
             if (relatedDocuments.FindScannedSourcePdf(imageId).TryGetValue(out var scannedPdfId))
             {
                 relatedPaths.Add(
-                    a: db.Get(scannedPdfId).BasePathId,
-                    b: outputBasePathId);
+                    db.Get(scannedPdfId).BasePathId,
+                    outputBasePathId);
             }
+            packageDep.DependsOn(imageId);
         }
     }
 
     private static string? GetPackageSkipReason(ScannedThesisDocumentsPackage package)
     {
-        if (!package.OriginalThesisPdfId.HasValue)
-        {
-            return "no matched original thesis PDF";
-        }
-
         var missing = new List<string>();
         if (package.OriginalTitlePages[WrittenThesisLanguage.Ro] is null)
         {
@@ -193,7 +196,7 @@ public sealed class PackageWriter(
         Stream output,
         CancellationToken cancellationToken)
     {
-        var originalThesisPdf = db.Get(package.OriginalThesisPdfId.Id);
+        var originalThesisPdf = db.Get(package.OriginalThesisPdfId);
         using var originalDocument = PdfDocument.Open(originalThesisPdf.FullPath);
         using var builder = new PdfDocumentBuilder();
 
