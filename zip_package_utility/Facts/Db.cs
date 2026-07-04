@@ -1,14 +1,17 @@
 using System.Diagnostics;
-using System.Linq.Expressions;
 using DocumentDatabase;
 using ScheduleLib.Helper;
+using ScheduleLib.Helper.Helper;
 using ScheduleLib.Parsing;
 using ScheduleLib.Theses.Parsing;
 using ThesisReview;
 
 namespace FactDatabase;
 
-public readonly record struct Hash(string Value);
+public readonly record struct Hash(string Value)
+{
+    public Hash(HashCode hashCode) : this("") => throw new NotImplementedException();
+}
 
 public readonly record struct ProvenanceRuleVersion(string Value)
     : IComparable<ProvenanceRuleVersion>
@@ -166,7 +169,7 @@ public readonly struct OverridableThesisAssignment
     public required OptionalFactId<StudentThesisAssignmentFact> Fact { get; init; }
 
     // Is either the value from the fact, or the value specified manually.
-    public required LocalThesisId ThesisId { get; init; }
+    public required LocalThesisId EffectiveThesisId { get; init; }
 }
 
 public readonly record struct ThesisPdfThesisAssignmentFact
@@ -200,12 +203,27 @@ public readonly record struct CompletePackageFact
     public required DocumentId PackageDocumentId { get; init; }
 }
 
+public readonly ref struct FactRef<T>
+{
+    public readonly ref readonly T Data;
+    public readonly ref readonly CommonFactData CommonData;
+
+    public FactRef(
+        in CommonFactData commonData,
+        in T data)
+    {
+        CommonData = ref commonData;
+        Data = ref data;
+    }
+}
+
 public readonly struct FactAccessor<T>(FactAccessor _impl)
 {
     public FactDb Db => _impl.Db;
     public FactId Id => _impl.Id;
     public ref readonly T Data => ref _impl.Db.GetTempFactDataRef<T>(new(_impl.Id));
     public ref readonly CommonFactData CommonData => ref _impl.CommonData;
+    public FactRef<T> GetRef() => new(CommonData, Data);
 }
 
 public readonly struct FactAccessor(
@@ -243,22 +261,130 @@ public sealed class FactDb
     internal ref readonly T GetTempFactDataRef<T>(FactId<T> id) => throw new NotImplementedException();
     internal ref readonly CommonFactData GetTempCommonFactDataRef(FactId id) => throw new NotImplementedException();
     public Type GetTypeOfId(FactId id) => throw new NotImplementedException();
+    public IFactDependencyHasher<T> GetHasher<T>() => throw new NotImplementedException();
+    public FactAccessor<T> GetLatest<T>() => throw new NotImplementedException();
+    public bool TryGetLatest<T>(out FactAccessor<T> result) => throw new NotImplementedException();
 }
 
+// TODO: Need a builder for the implementations of these.
+// var builder = new Builder();
+// builder.Fact<ConcreteType>(f =>
+// {
+//     // This must take Expression<Func> in order to facilitate the query that searches DB for dependents
+//     // Also when compiling this should be replaced with (in x) => .... to remove the copy
+//     f.Dependency<OtherType>(x => (FactId<OtherType>) x.Fact1Id)
+//         .PartialHash(
+//             // also ref struct with ref field to the data and ref to common data.
+//             FactRef<OtherType> otherFact,
+//             // ref struct that has a ref field linking to 
+//             HashBuilder hashBuilder) =>
+//     {
+//         hashBuilder.Append(otherFact.Data.A);
+//         hashBuilder.Append(otherFact.Data.B);
+//         hashBuilder.Append(otherFact.CommonData.RunId);
 
-public interface IPartialHash<TFact>
+//         // TODO: Maybe source generate extension properties so this looks like this
+//         // hashBuilder.Append(otherFact.A);
+//         // hashBuilder.Append(otherFact.B);
+//         // hashBuilder.Append(otherFact.RunId);
+//     });
+
+//     // Uses full hash
+//     f.Dependency(x => x.Fact2Id);
+
+//     f.Dependency(x => x.Fact3Id).PartialHash((a, hash) =>
+//     {
+//     });
+// });
+public interface IFactDependencyHasher<T>
 {
-    public Hash GetHash(FactAccessor<TFact> fact);
+    public Hash GetHash(
+        in Fact<T> fact,
+        FactDb db);
 }
 
-public sealed class FullContentHash<T> : IPartialHash<T>
+// TODO: Source generate these
+// TODO: Need to have a builder for these.
+public interface IFactDependencyResolver<T>
 {
-    public Hash GetHash(FactAccessor<T> fact)
+    public void Get(
+        in Fact<T> fact,
+        List<FactId> output);
+}
+
+public sealed class ListCache<T>
+{
+    private List<T>? _list = new();
+
+    public ListCacheScope<T> Get()
     {
-        return fact.CommonData.FullContentHash;
+        // TODO: Proper impl
+        Debug.Assert(_list != null);
+        Debug.Assert(_list.IsEmpty);
+        return new(this, _list);
+    }
+
+    internal void Return(List<T> val)
+    {
+        Debug.Assert(_list is null);
+        val.Clear();
+        _list = val;
+    }
+}
+
+public readonly struct ListCacheScope<T>(
+    ListCache<T> _cache,
+    List<T> _list) : IDisposable
+{
+    public List<T> Value => _list;
+    public void Dispose()
+    {
+        _cache.Return(_list);
+    }
+}
+
+// The default
+public sealed class FullHasher<T>(
+    IFactDependencyResolver<T> _depResolver,
+    ListCache<FactId> _listCache) 
+
+    : IFactDependencyHasher<T>
+{
+    public Hash GetHash(
+        in Fact<T> fact,
+        FactDb db)
+    {
+        using var list = _listCache.Get();
+        _depResolver.Get(fact, list.Value);
+        var hasher = new HashCode();
+        foreach (var dep in list.Value)
+        {
+            var h = db.Get(dep).CommonData.FullContentHash;
+            hasher.Add(h);
+        }
+        return new(hasher);
     }
 }
 
 public static class Functionality
 {
+    // Assumes new facts are already in
+    // Return invalidated facts
+    public Task<IEnumerable<FactId>> InvalidateFacts(
+        TaskExecutionContext context,
+        FactDb db)
+    {
+        // 1. Get dependencies of updated facts
+        // 2. Find facts with the same type that depend on the same set of facts in the db?
+        //    How do we determine which facts count as overriden? -- this is the essence of the problem I think. Actually how?
+        // 3. Get dependents of the updated facts.
+        // 4. Pull them from the database.
+        // 5. Get previous hash for each (stored in a field)
+        // 6. Compute the new hash for each. 
+        //    We have the database model that stores the properties that give you the ids.
+        //    We just need to pass the new overriden ids in place of old ones in the function 
+        //    that computes the hash for that field.
+        //    Note that this is not available in the db.
+        // 7. Compare old hash to new hash, return the facts that didn't match.
+    }
 }
