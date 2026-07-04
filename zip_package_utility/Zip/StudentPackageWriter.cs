@@ -88,7 +88,7 @@ public sealed class PackageWriter(
                 await using (var e = await OpenEntry1("aviz.pdf"))
                 {
                     await WriteImagesPdf(
-                        pages: package.GetPages(ScannedThesisDocumentType.Aviz).Take(1),
+                        pages: package.GetPages(ScannedThesisImageType.Aviz).Take(1),
                         output: e,
                         cancellationToken: context.CancellationToken);
                 }
@@ -96,7 +96,7 @@ public sealed class PackageWriter(
                 await using (var e = await OpenEntry1("formular.pdf"))
                 {
                     await WriteImagesPdf(
-                        pages: package.GetPages(ScannedThesisDocumentType.Formular).Take(1),
+                        pages: package.GetPages(ScannedThesisImageType.Formular).Take(1),
                         output: e,
                         cancellationToken: context.CancellationToken);
                 }
@@ -168,19 +168,19 @@ public sealed class PackageWriter(
         {
             missing.Add("Romanian title page in original thesis PDF");
         }
-        if (package.Buckets[ScannedThesisDocumentType.TitlePageRo].Count == 0)
+        if (package.Buckets[ScannedThesisImageType.TitlePageRo].Count == 0)
         {
             missing.Add("Romanian title page");
         }
-        if (package.Buckets[ScannedThesisDocumentType.Declaration].Count == 0)
+        if (package.Buckets[ScannedThesisImageType.Declaration].Count == 0)
         {
             missing.Add("declaration");
         }
-        if (package.Buckets[ScannedThesisDocumentType.Aviz].Count == 0)
+        if (package.Buckets[ScannedThesisImageType.Aviz].Count == 0)
         {
             missing.Add("aviz");
         }
-        if (package.Buckets[ScannedThesisDocumentType.Formular].Count == 0)
+        if (package.Buckets[ScannedThesisImageType.Formular].Count == 0)
         {
             missing.Add("formular");
         }
@@ -202,9 +202,9 @@ public sealed class PackageWriter(
 
         AddPngPage(
             builder: builder,
-            pageInfo: package.GetPages(ScannedThesisDocumentType.TitlePageRo)[0]);
+            pageInfo: package.GetPages(ScannedThesisImageType.TitlePageRo)[0]);
 
-        var russianTitlePages = package.GetPages(ScannedThesisDocumentType.TitlePageRu);
+        var russianTitlePages = package.GetPages(ScannedThesisImageType.TitlePageRu);
         if (russianTitlePages.Count > 0)
         {
             AddPngPage(
@@ -230,7 +230,7 @@ public sealed class PackageWriter(
                 pageNumber: pageNumber);
         }
 
-        var declarationPages = package.GetPages(ScannedThesisDocumentType.Declaration);
+        var declarationPages = package.GetPages(ScannedThesisImageType.Declaration);
         AddPngPage(
             builder: builder,
             pageInfo: declarationPages[0]);

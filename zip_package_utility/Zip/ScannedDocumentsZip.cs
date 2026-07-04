@@ -4,7 +4,7 @@ using ScheduleLib.Helper;
 
 namespace ThesisReview;
 
-public enum ScannedThesisDocumentType
+public enum ScannedThesisImageType
 {
     TitlePageRo,
     TitlePageRu,
@@ -19,7 +19,7 @@ public sealed class ScannedThesisDocumentsPackage
     public required LocalThesisId ThesisId { get; init; }
     public required DocumentId OriginalThesisPdfId { get; init; }
     public required TitlePages OriginalTitlePages { get; init; }
-    public required OneForEachEnumMemberArray<ScannedThesisDocumentType, List<ClassifiedPageInfo>> Buckets { get; init; }
+    public required OneForEachEnumMemberArray<ScannedThesisImageType, List<ClassifiedPageInfo>> Buckets { get; init; }
 
     public bool HasRussianOriginalTitlePage(LocalStudent student)
     {
@@ -32,7 +32,7 @@ public sealed class ScannedThesisDocumentsPackage
         return russianPage != null;
     }
 
-    public IReadOnlyList<ClassifiedPageInfo> GetPages(ScannedThesisDocumentType bucket)
+    public IReadOnlyList<ClassifiedPageInfo> GetPages(ScannedThesisImageType bucket)
     {
         return Buckets[bucket]
             .OrderBy(x => x.ImageId.Value)
@@ -50,9 +50,9 @@ public sealed class ScannedThesisDocumentsPackage
         }
     }
 
-    private static OneForEachEnumMemberArray<ScannedThesisDocumentType, List<ClassifiedPageInfo>> CreateBuckets()
+    private static OneForEachEnumMemberArray<ScannedThesisImageType, List<ClassifiedPageInfo>> CreateBuckets()
     {
-        var buckets = OneForEach.Enum<ScannedThesisDocumentType>().CreateArray<List<ClassifiedPageInfo>>();
+        var buckets = OneForEach.Enum<ScannedThesisImageType>().CreateArray<List<ClassifiedPageInfo>>();
         foreach (var b in buckets)
         {
             b.Value = [];
@@ -62,30 +62,30 @@ public sealed class ScannedThesisDocumentsPackage
 
     public static bool TryMapBucket(
         ExtractedThesisDocumentInfo info,
-        out ScannedThesisDocumentType bucket)
+        out ScannedThesisImageType bucket)
     {
         switch (info.Type)
         {
             case ThesisDocumentType.TitlePage:
             {
                 bucket = info.DocumentLanguage == DocumentLanguage.Ru
-                    ? ScannedThesisDocumentType.TitlePageRu
-                    : ScannedThesisDocumentType.TitlePageRo;
+                    ? ScannedThesisImageType.TitlePageRu
+                    : ScannedThesisImageType.TitlePageRo;
                 return true;
             }
             case ThesisDocumentType.Declaration:
             {
-                bucket = ScannedThesisDocumentType.Declaration;
+                bucket = ScannedThesisImageType.Declaration;
                 return true;
             }
             case ThesisDocumentType.Aviz:
             {
-                bucket = ScannedThesisDocumentType.Aviz;
+                bucket = ScannedThesisImageType.Aviz;
                 return true;
             }
             case ThesisDocumentType.Formular:
             {
-                bucket = ScannedThesisDocumentType.Formular;
+                bucket = ScannedThesisImageType.Formular;
                 return true;
             }
             default:
