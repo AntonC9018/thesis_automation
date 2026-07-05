@@ -90,7 +90,7 @@ public readonly record struct Fact<T>
     }
 }
 
-public readonly record struct CommonFactData
+public sealed class CommonFactData
 {
     public DateTimeOffset CreatedAt { get; init; }
     public Creation Creation { get; init; }
@@ -109,7 +109,7 @@ public readonly record struct CommonFactData
 //     public required DocumentId DocumentId { get; init; }
 // }
 
-public readonly record struct InputDocumentFact()
+public sealed class InputDocumentFact()
 {
     public required DocumentId DocumentId { get; init; }
     public required DateTimeOffset DocumentUpdatedAt { get; init; }
@@ -119,7 +119,7 @@ public readonly record struct InputDocumentFact()
     public required OptionalFactId Source { get; init; } = OptionalFactId.Null;
 }
 
-public readonly record struct PdfSplitExecutionFact
+public sealed class PdfSplitExecutionFact
 {
     public required FactId<InputDocumentFact> SourceFact { get; init; }
     public required DocumentId Pdf { get; init; }
@@ -130,7 +130,7 @@ public readonly record struct PdfSplitExecutionFact
 // Should have things that depend on this depend on hash rather than image id.
 // Hash should be the natural key of some images / some images should be overwritten by hash.
 // THIS IS LOW PRIORITY since the documents will rarely change.
-public record struct SplitImageFact
+public sealed class SplitImageFact
 {
     public required FactId<PdfSplitExecutionFact> Execution { get; init; }
 
@@ -138,7 +138,7 @@ public record struct SplitImageFact
     public required int PageNumber { get; init; }
 }
 
-public readonly record struct ScannedImageDataExtractionFact
+public sealed class ScannedImageDataExtractionFact
 {
     public required FactId<InputDocumentFact> SourceImageFact { get; init; }
 
@@ -151,7 +151,7 @@ public readonly record struct ScannedImageDataExtractionFact
     public required OrientationDegrees Orientation { get; init; }
 }
 
-public readonly record struct ThesisPdfDataExtractionFact
+public sealed class ThesisPdfDataExtractionFact
 {
     public required FactId<InputDocumentFact> SourcePdfFact { get; init; }
 
@@ -160,12 +160,12 @@ public readonly record struct ThesisPdfDataExtractionFact
     public required bool HasDeclarationPage { get; init; }
 }
 
-public readonly record struct StudentThesisImportBatchFact
+public sealed class StudentThesisImportBatchFact
 {
     public required Hash ImportedHash { get; init; }
 }
 
-public readonly record struct StudentThesisImportRowFact
+public sealed class StudentThesisImportRowFact
 {
     public required FactId<StudentThesisImportBatchFact> SourceId { get; init; }
     public required Name? StudentName { get; init; }
@@ -176,7 +176,7 @@ public readonly record struct StudentThesisImportRowFact
 
 public readonly record struct LocalTeacherId(int Id);
 
-public readonly struct StudentThesisAssignmentFact
+public sealed class StudentThesisAssignmentFact
 {
     // Is null when specified manually.
     public required OptionalFactId<StudentThesisImportRowFact> SourceId { get; init; }
@@ -194,27 +194,27 @@ public readonly struct OverridableThesisAssignment
     public required LocalThesisId EffectiveThesisId { get; init; }
 }
 
-public readonly record struct ThesisPdfThesisAssignmentFact
+public sealed class ThesisPdfThesisAssignmentFact
 {
     public required FactId<ThesisPdfDataExtractionFact> ThesisPdfData { get; init; }
     public required DocumentId Pdf { get; init; }
     public required OverridableThesisAssignment Thesis { get; init; }
 }
 
-public readonly record struct ScannedImageThesisAssignmentFact
+public sealed class ScannedImageThesisAssignmentFact
 {
     public required FactId<ScannedImageDataExtractionFact> ImageData { get; init; }
     public required DocumentId Image { get; init; }
     public required OverridableThesisAssignment Thesis { get; init; }
 }
 
-public readonly record struct OverridableThesisDocument<TAssignmentFact>
+public sealed class OverridableThesisDocument<TAssignmentFact>
 {
     public required OptionalFactId<TAssignmentFact> AssignmentFact { get; init; }
     public required DocumentId EffectiveDocumentId { get; init; }
 }
 
-public readonly record struct CompletePackageFact
+public sealed class CompletePackageFact
 {
     public required OverridableThesisAssignment ThesisAssignment { get; init; }
     public required OverridableThesisDocument<ThesisPdfThesisAssignmentFact> ThesisPdf { get; init; }
@@ -226,15 +226,15 @@ public readonly record struct CompletePackageFact
 
 public readonly ref struct FactRef<T>
 {
-    public readonly ref readonly T Data;
-    public readonly ref readonly CommonFactData CommonData;
+    public readonly T Data;
+    public readonly CommonFactData CommonData;
 
     public FactRef(
-        in CommonFactData commonData,
-        in T data)
+        CommonFactData commonData,
+        T data)
     {
-        CommonData = ref commonData;
-        Data = ref data;
+        CommonData = commonData;
+        Data = data;
     }
 }
 
@@ -242,8 +242,8 @@ public readonly struct FactAccessor<T>(FactAccessor _impl)
 {
     public FactDb Db => _impl.Db;
     public FactId Id => _impl.Id;
-    public ref readonly T Data => ref _impl.Db.GetTempFactDataRef<T>(new(_impl.Id));
-    public ref readonly CommonFactData CommonData => ref _impl.CommonData;
+    public T Data => _impl.Db.GetTempFactDataRef<T>(new(_impl.Id));
+    public CommonFactData CommonData => _impl.CommonData;
     public FactRef<T> GetRef() => new(CommonData, Data);
 }
 
@@ -254,7 +254,7 @@ public readonly struct FactAccessor(
     public FactId Id => _id;
     public FactDb Db => _db;
 
-    public ref readonly CommonFactData CommonData => ref Db.GetTempCommonFactDataRef(_id);
+    public CommonFactData CommonData => Db.GetTempCommonFactDataRef(_id);
 
     public bool Is<T>(out FactAccessor<T> typed)
     {
@@ -279,8 +279,8 @@ public sealed class FactDb
 {
     public FactAccessor Get(FactId id) => new(this, id);
     public FactAccessor<T> Get<T>(FactId<T> id) => Get(id.Id).As<T>();
-    internal ref readonly T GetTempFactDataRef<T>(FactId<T> id) => throw new NotImplementedException();
-    internal ref readonly CommonFactData GetTempCommonFactDataRef(FactId id) => throw new NotImplementedException();
+    internal T GetTempFactDataRef<T>(FactId<T> id) => throw new NotImplementedException();
+    internal CommonFactData GetTempCommonFactDataRef(FactId id) => throw new NotImplementedException();
     public Type GetTypeOfId(FactId id) => throw new NotImplementedException();
     public IFactDependencyHasher<T> GetHasher<T>() => throw new NotImplementedException();
     public FactAccessor<T> GetLatest<T>() => throw new NotImplementedException();
