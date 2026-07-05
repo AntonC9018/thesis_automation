@@ -760,21 +760,14 @@ public static class BuilderUsage
     }
 }
 
-// TODO: Need a builder for the implementations of these.
 public interface IFactDependencyHasher<T>
 {
-    public Hash GetHash(
-        in Fact<T> fact,
-        FactDb db);
+    public Hash GetHash(FactRef<T> fact, FactDb db);
 }
 
-// TODO: Source generate these
-// TODO: Need to have a builder for these.
 public interface IFactDependencyResolver<T>
 {
-    public void Get(
-        in Fact<T> fact,
-        List<FactId> output);
+    public void Resolve(FactRef<T> fact, List<FactId> output);
 }
 
 public sealed class ListCache<T>
@@ -799,7 +792,9 @@ public sealed class ListCache<T>
 
 public readonly struct ListCacheScope<T>(
     ListCache<T> _cache,
-    List<T> _list) : IDisposable
+    List<T> _list) 
+
+    : IDisposable
 {
     public List<T> Value => _list;
     public void Dispose()
