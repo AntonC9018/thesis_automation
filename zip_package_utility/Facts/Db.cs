@@ -1,6 +1,8 @@
 using System.Diagnostics;
+using System.Linq.Expressions;
 using DocumentDatabase;
 using ScheduleLib.Helper;
+using ScheduleLib.Helper.Expressions;
 using ScheduleLib.Helper.Helper;
 using ScheduleLib.Parsing;
 using ScheduleLib.Theses.Parsing;
@@ -30,35 +32,48 @@ public record struct Run
     public DateTimeOffset EndedAt { get; set; }
 }
 
-public union Provenance(
-    AutomaticProvenance,
-    ManualProvenance)
+public union Creation(
+    AutomaticCreation,
+    ManualCreation)
 {
 }
 
-public sealed record class AutomaticProvenance(
-    string? RuleName,
+public sealed record class AutomaticCreation(
+    string RuleName,
     ProvenanceRuleVersion RuleVersion)
 {
 }
 
-public sealed record class ManualProvenance()
+public sealed record class ManualCreation()
 {
-    public static readonly ManualProvenance Instance = new();
+    public static readonly ManualCreation Instance = new();
 }
 
-public readonly record struct FactId(int Id);
+public readonly record struct FactId(int Id)
+{
+    public static implicit operator OptionalFactId(FactId self) => new(self);
+}
+
 public readonly record struct OptionalFactId(FactId Id)
 {
     public bool HasValue => Id.Id >= 0;
     public static OptionalFactId Null => new(new(-1));
     public static OptionalFactId<T> CreateNull<T>() => OptionalFactId<T>.Null;
 }
-public readonly record struct FactId<TPayloadType>(FactId Id);
+
+public readonly record struct FactId<TPayloadType>(FactId Id)
+{
+    public static implicit operator OptionalFactId<TPayloadType>(FactId<TPayloadType> self) => new(self.Id);
+    public static implicit operator FactId(FactId<TPayloadType> self) => self.Id;
+    public static implicit operator OptionalFactId(FactId<TPayloadType> self) => new(self.Id);
+}
+
 public readonly record struct OptionalFactId<T>(FactId Id)
 {
     public bool HasValue => Id.Id >= 0;
     public static OptionalFactId<T> Null => new(new(-1));
+
+    public static implicit operator OptionalFactId(OptionalFactId<T> self) => new(self.Id);
 }
 
 public readonly record struct Fact<T>
@@ -77,9 +92,8 @@ public readonly record struct Fact<T>
 
 public readonly record struct CommonFactData
 {
-    public OptionalFactId SupercededFactId { get; init; }
     public DateTimeOffset CreatedAt { get; init; }
-    public Provenance Provenance { get; init; }
+    public Creation Creation { get; init; }
     public RunId RunId { get; init; }
     public Hash InputDependenciesHash { get; init; }
     public Hash FullContentHash { get; init; }
@@ -99,16 +113,23 @@ public readonly record struct InputDocumentFact()
 {
     public required DocumentId DocumentId { get; init; }
     public required DateTimeOffset DocumentUpdatedAt { get; init; }
-    // public required Hash Version { get; init; }
+    public required Hash Version { get; init; }
+    // Self is marked as stale on a reimport anyway so we never need to consider this.
+    // UpdatedAt will be rerun from code and self will be recreated.
     public required OptionalFactId Source { get; init; } = OptionalFactId.Null;
 }
 
 public readonly record struct PdfSplitExecutionFact
 {
     public required FactId<InputDocumentFact> SourceFact { get; init; }
-    public DocumentId Pdf { get; init; }
+    public required DocumentId Pdf { get; init; }
 }
 
+// TODO: 
+// Should really somehow store the image hash.
+// Should have things that depend on this depend on hash rather than image id.
+// Hash should be the natural key of some images / some images should be overwritten by hash.
+// THIS IS LOW PRIORITY since the documents will rarely change.
 public record struct SplitImageFact
 {
     public required FactId<PdfSplitExecutionFact> Execution { get; init; }
@@ -141,6 +162,7 @@ public readonly record struct ThesisPdfDataExtractionFact
 
 public readonly record struct StudentThesisImportBatchFact
 {
+    public required Hash ImportedHash { get; init; }
 }
 
 public readonly record struct StudentThesisImportRowFact
@@ -186,20 +208,19 @@ public readonly record struct ScannedImageThesisAssignmentFact
     public required OverridableThesisAssignment Thesis { get; init; }
 }
 
-public readonly record struct IncompletePackageFact
+public readonly record struct OverridableThesisDocument<TAssignmentFact>
 {
-    public required OverridableThesisAssignment Thesis { get; init; }
-    public required OneForEachEnumMemberArray<
-        ScannedThesisImageType,
-        OptionalFactId<ScannedImageThesisAssignmentFact>> ScannedPages { get; init; }
+    public required OptionalFactId<TAssignmentFact> AssignmentFact { get; init; }
+    public required DocumentId EffectiveDocumentId { get; init; }
 }
 
 public readonly record struct CompletePackageFact
 {
-    public required OverridableThesisAssignment Thesis { get; init; }
+    public required OverridableThesisAssignment ThesisAssignment { get; init; }
+    public required OverridableThesisDocument<ThesisPdfThesisAssignmentFact> ThesisPdf { get; init; }
     public required OneForEachEnumMemberArray<
         ScannedThesisImageType,
-        FactId<ScannedImageThesisAssignmentFact>> ScannedPages { get; init; }
+        OverridableThesisDocument<ScannedImageThesisAssignmentFact>> ScannedPages { get; init; }
     public required DocumentId PackageDocumentId { get; init; }
 }
 
@@ -266,36 +287,479 @@ public sealed class FactDb
     public bool TryGetLatest<T>(out FactAccessor<T> result) => throw new NotImplementedException();
 }
 
+public sealed class FactTypeCollectionBuilder
+{
+    public FactTypeBuilder<T> Fact<T>(Action<FactTypeBuilder<T>>? configure = null)
+    {
+        var builder = new FactTypeBuilder<T>();
+        configure?.Invoke(builder);
+        return builder;
+    }
+
+    public Slot<TKey> DeclareSlot<TKey>()
+    {
+        return new();
+    }
+}
+
+public sealed class FactTypeBuilder<T>
+{
+    public FactTypeBuilder<T> NaturalKey<TKey>(
+        Expression<Func<T, FactDb, TKey>> factory)
+    {
+        return this;
+    }
+    public FactTypeBuilder<T> NaturalKey<TKey>(
+        Expression<Func<T, TKey>> factory)
+    {
+        return this;
+    }
+
+    public FactHelper<T, TDependency>.DependencyBuilder DependsOn<TDependency>(
+        Expression<Func<T, OptionalFactId<TDependency>>> dependencyAccessor)
+    {
+        return new();
+    }
+    public FactHelper<T, TDependency>.DependencyBuilder DependsOn<TDependency>(
+        Expression<Func<T, FactId<TDependency>>> dependencyAccessor)
+    {
+        return new();
+    }
+
+    public void FulfilsSlot<TKey>(
+        Slot<TKey> slot,
+        Expression<Func<T, FactDb, TKey>> factory)
+    {
+        _ = slot;
+        _ = factory;
+    }
+
+    public void FulfilsSlot<TKey>(
+        Slot<TKey> slot,
+        Expression<Func<T, TKey>> searchKeySelector)
+    {
+        _ = slot;
+        _ = searchKeySelector;
+    }
+
+    public void FulfilsSlotWithNaturalKey<TKey>(
+        Slot<TKey> slot)
+    {
+    }
+}
+
+public sealed class Slot<TKey>
+{
+}
+
+public sealed class FactHelper<TFact, TDependency>
+{
+    public sealed class DependencyBuilder
+    {
+        // public FactDependencyBuilder<TFact, TDependency> PartialHash(
+        //     // TODO: Maybe have this be an expression as well.
+        //     // Expression<Func<TDependency>, FactDb, HashBuilder>
+        //     Action<FactRef<TDependency>, FactDb, HashBuilder> appendHash)
+        // {
+        //     return this;
+        // }
+
+        // public FactDependencyBuilder<TFact, TDependency> PartialHash(
+        //     Action<FactRef<TDependency>, HashBuilder> appendHash)
+        // {
+        //     return this;
+        // }
+
+        public DependencyBuilder RecreateAlways()
+        {
+            return this;
+        }
+
+        public DependencyBuilder RecreateWhenAnythingChanges()
+        {
+            return this;
+        }
+
+        public DependencyBuilder RecreateWhenAnyOfTheseChange<TFields>(
+            Expression<Func<TDependency, TFields>> selector)
+        {
+            return this;
+        }
+
+        // Whether it's required is implied via whether it's FactId or OptionalFactId.
+        public SlotSelectorBuilder<TKey> SelectFromSlot<TKey>(Slot<TKey> slot)
+        {
+            return new();
+        }
+    }
+
+    public sealed class SlotSelectorBuilder<TKey>
+    {
+        // This is the default, doesn't need to be called.
+        public void MatchingNaturalKey()
+        {
+        }
+        public void Matching(Expression<Func<TFact, TKey>> selector)
+        {
+        }
+        public void Matching(Expression<Func<TFact, FactDb, TKey>> selector)
+        {
+        }
+    }
+}
+
+public sealed class HashBuilder
+{
+    public void Append<T>(T val)
+    {
+        _ = val;
+    }
+}
+
+public sealed class FactArrayHelper<
+    TFact,
+    TDependency,
+    TArrayItem,
+    TArrayIndex>
+{
+    public sealed class Data
+    {
+        public required Expression<Func<TFact, TArrayIndex, TArrayItem>> ItemAccessor { get; init; }
+        public required IEnumerable<TArrayIndex> Indices { get; init; }
+        public required Expression<Func<TArrayItem, OptionalFactId<TDependency>>> DependencySelector { get; init; }
+        public required bool IsRequiredDependency { get; init; }
+    }
+
+    // Applies to all items in the array according to index
+    private static void ApplyToAll(Data data)
+    {
+        // Specific case of OneForEachEnumMember
+        foreach (var index in data.Indices)
+        {
+            var boxedIndex = Box.Create(index);
+            var thisItemAccessor = data.ItemAccessor.CurrySecondParameter(boxedIndex);
+            _ = thisItemAccessor;
+            // E.g. make the builders / builder models here and store them.
+            // Then when any action is done, it's done for each model.
+            // Alternatively, have the system know about arrays to begin with.
+        }
+    }
+
+    public sealed class DependencyBuilder(Data _data)
+    {
+        public DependencyBuilder RecreateWhenAnythingChanges()
+        {
+            ApplyToAll(_data);
+            return this;
+        }
+
+        public DependencyBuilder RecreateWhenAnyOfTheseChange<TFields>(
+            Expression<Func<TDependency, TFields>> selector)
+        {
+            ApplyToAll(_data);
+            return this;
+        }
+
+        // Whether it's required is implied via whether it's FactId or OptionalFactId.
+        public SlotBuilder<TKey> SelectFromSlot<TKey>(Slot<TKey> slot)
+        {
+            ApplyToAll(_data);
+            return new(_data);
+        }
+    }
+
+    public sealed record class ItemContext(
+        TFact Fact,
+        TArrayItem Item,
+        TArrayIndex Index,
+        FactDb Db);
+
+    public sealed class SlotBuilder<TKey>(Data _data)
+    {
+        public void Matching(Expression<Func<ItemContext, TKey>> selector)
+        {
+            ApplyToAll(_data);
+        }
+    }
+}
+
+public static class BuilderExtensions
+{
+    // Working around the fact that expression cannot return by reference.
+    private static TItem Get<TEnum, TItem>(OneForEachEnumMemberArray<TEnum, TItem> arr, TEnum e)
+        where TEnum : struct, Enum
+    {
+        return arr[e];
+    }
+
+    extension<TFact>(FactTypeBuilder<TFact> builder)
+    {
+        public FactArrayHelper<TFact, TDependency, TItem, TEnum>.DependencyBuilder 
+            DependsOnEach<TEnum, TItem, TDependency>(
+
+            Expression<Func<TFact, OneForEachEnumMemberArray<TEnum, TItem>>> arraySelector,
+            Expression<Func<TItem, FactId<TDependency>>> factSelector)
+
+            where TEnum : struct, Enum
+        {
+            Expression<Func<OneForEachEnumMemberArray<TEnum, TItem>, TEnum, TItem>> arrayToItem = 
+                (arr, e) => Get(arr, e);
+
+            var factToItem = ExpressionHelper.ReplaceParameter(
+                arrayToItem,
+                AccessExpression.Create(arraySelector));
+
+            return new(new()
+            {
+                Indices = new EnumMembers<TEnum>(),
+                ItemAccessor = factToItem,
+                // cannot assign factSelector, must be normalized to OptionalFactId
+                DependencySelector = default!,
+                IsRequiredDependency = true,
+            });
+        }
+
+        public FactArrayHelper<TFact, TDependency, TItem, TEnum>.DependencyBuilder 
+            DependsOnEach<TEnum, TItem, TDependency>(
+
+            Expression<Func<TFact, OneForEachEnumMemberArray<TEnum, TItem>>> arraySelector,
+            Expression<Func<TItem, OptionalFactId<TDependency>>> factSelector)
+
+            where TEnum : struct, Enum
+        {
+            return default!;
+        }
+
+        public FactArrayHelper<TFact, TDependency, FactId<TDependency>, TEnum>.DependencyBuilder 
+            DependsOnEach<TEnum, TDependency>(
+
+            Expression<Func<TFact, OneForEachEnumMemberArray<TEnum, FactId<TDependency>>>> arraySelector)
+
+            where TEnum : struct, Enum
+        {
+            return new(new()
+            {
+                Indices = new EnumMembers<TEnum>(),
+                ItemAccessor = default!,
+                // cannot assign factSelector, must be normalized to OptionalFactId
+                DependencySelector = item => item,
+                IsRequiredDependency = true,
+            });
+        }
+
+        public FactArrayHelper<TFact, TDependency, OptionalFactId<TDependency>, TEnum>.DependencyBuilder
+            DependsOnEach<TEnum, TDependency>(
+
+            Expression<Func<TFact, OneForEachEnumMemberArray<TEnum, OptionalFactId<TDependency>>>> arraySelector)
+
+            where TEnum : struct, Enum
+        {
+            return new(new()
+            {
+                Indices = new EnumMembers<TEnum>(),
+                ItemAccessor = default!,
+                DependencySelector = item => item,
+                IsRequiredDependency = false,
+            });
+        }
+    }
+}
+
+public readonly record struct ThesisDocumentSlot(
+    LocalThesisId Thesis,
+    ScannedThesisImageType Type);
+
+public static class BuilderUsage
+{
+    public static FactHelper<TFact, StudentThesisAssignmentFact>.DependencyBuilder OverridableThesis<TFact>(
+        this FactTypeBuilder<TFact> f,
+        Slot<LocalThesisId> thesisAssignmentSlot,
+        Expression<Func<TFact, OverridableThesisAssignment>> selector)
+    {
+        Expression<Func<TFact, FactId<StudentThesisAssignmentFact>> factSelector = default!;
+        Expression<Func<TFact, LocalThesisId>> effectiveThesisSelector = default!;
+
+        var dep = f
+            .DependsOn(factSelector);
+
+        dep
+            .SelectFromSlot(thesisAssignmentSlot)
+            .Matching(effectiveThesisSelector);
+
+        f.FulfilsSlot(thesisAssignmentSlot, effectiveThesisSelector);
+        return dep;
+    }
+
+    private static ScannedThesisImageType MapDocumentSlot(
+        FactAccessor<ScannedImageDataExtractionFact> fact)
+    {
+        ref readonly var d = ref fact.Data;
+        return (d.Type, d.DocumentLanguage) switch
+        {
+            (ThesisDocumentType.Aviz, _) => ScannedThesisImageType.Aviz,
+            (ThesisDocumentType.Formular, _) => ScannedThesisImageType.Formular,
+            (ThesisDocumentType.Declaration, _) => ScannedThesisImageType.Declaration,
+            (ThesisDocumentType.TitlePage, DocumentLanguage.Ru) => ScannedThesisImageType.TitlePageRu,
+            (ThesisDocumentType.TitlePage, DocumentLanguage.Ro) => ScannedThesisImageType.TitlePageRo,
+            _ => throw new NotSupportedException(),
+        };
+    }
+
+    public static void Test()
+    {
+        var builder = new FactTypeCollectionBuilder();
+
+        var latestImage = builder.DeclareSlot<DocumentId>();
+        var scannedPageSlot = builder.DeclareSlot<ThesisDocumentSlot>();
+        var scannedPdfSlot = builder.DeclareSlot<DocumentId>();
+        var latestThesisPdf = builder.DeclareSlot<DocumentId>();
+        var thesisAssignmentSlot = builder.DeclareSlot<LocalThesisId>();
+
+        var inputDocument = builder.Fact<InputDocumentFact>(f =>
+        {
+            f.NaturalKey(x => x.DocumentId);
+
+            f.FulfilsSlotWithNaturalKey(latestImage);
+            f.FulfilsSlotWithNaturalKey(latestThesisPdf);
+        });
+        _ = inputDocument;
+
+
+        builder.Fact<ScannedImageDataExtractionFact>(f =>
+        {
+            f.NaturalKey(x => x.Image);
+            f.DependsOn(x => x.SourceImageFact)
+                .RecreateWhenAnythingChanges()
+                .SelectFromSlot(latestImage)
+                .MatchingNaturalKey();
+        });
+        builder.Fact<ScannedImageThesisAssignmentFact>(f =>
+        {
+            f.NaturalKey(x => x.Image);
+
+            f.DependsOn(x => x.ImageData)
+                .RecreateWhenAnyOfTheseChange(x => new 
+                {
+                    x.StudentName, 
+                    x.ThesisTitle,
+                })
+                .SelectFromSlot(latestImage);
+            
+
+            f.FulfilsSlot(thesisAssignmentSlot, x => x.Thesis.EffectiveThesisId);
+            f.FulfilsSlot(scannedPageSlot, (x, db) => new(
+                x.Thesis.EffectiveThesisId,
+                // Functions need to get registered somehow.
+                // And have their mapping duplicated in SQL if this is going to be used.
+                // Holy this is such a headache.
+                // I HAVE to look for alternatives, this is not sustainable.
+                MapDocumentSlot(db.Get(x.ImageData))));
+
+            f.OverridableThesis(thesisAssignmentSlot, x => x.Thesis);
+        });
+
+        builder.Fact<ThesisPdfDataExtractionFact>(f =>
+        {
+            f.NaturalKey(x => x.Pdf);
+
+            f.DependsOn(x => x.SourcePdfFact)
+                .RecreateWhenAnyOfTheseChange(x => x.Version)
+                .SelectFromSlot(latestThesisPdf)
+                .MatchingNaturalKey();
+        });
+
+        builder.Fact<ThesisPdfThesisAssignmentFact>(f =>
+        {
+            f.NaturalKey(x => x.Pdf);
+
+            f.DependsOn(x => x.ThesisPdfData)
+                .RecreateWhenAnyOfTheseChange(x => new
+                {
+                    x.TitlePages,
+                })
+                .SelectFromSlot(latestThesisPdf);
+
+            f.OverridableThesis(thesisAssignmentSlot, x => x.Thesis);
+        });
+
+        builder.Fact<CompletePackageFact>(f =>
+        {
+            f.NaturalKey(x => x.ThesisAssignment.EffectiveThesisId);
+
+            f.DependsOnEach(x => x.ScannedPages, item => item.AssignmentFact)
+                .RecreateWhenAnyOfTheseChange(x => x.Image)
+                .SelectFromSlot(scannedPageSlot)
+                .Matching(c => new(c.Fact.ThesisAssignment.EffectiveThesisId, c.Index));
+
+            f.DependsOn(x => x.ThesisPdf.AssignmentFact)
+                .RecreateWhenAnyOfTheseChange(x => x.Pdf)
+                // This code is duplicated, we want a helper here.
+                .SelectFromSlot(thesisAssignmentSlot)
+                .Matching(x => x.ThesisAssignment.EffectiveThesisId);
+
+            // Strictly speaking, this just needs document recreation.
+            f.OverridableThesis(thesisAssignmentSlot, x => x.ThesisAssignment);
+        });
+
+        builder.Fact<PdfSplitExecutionFact>(f =>
+        {
+            f.NaturalKey(x => x.Pdf);
+            f.DependsOn(x => x.SourceFact)
+                .RecreateWhenAnythingChanges()
+                .SelectFromSlot(latestThesisPdf)
+                .MatchingNaturalKey();
+        });
+
+        // This one needs more thought. It's not clear how this is going to be invalidated.
+        // We have no way of checking, so invalidate always?
+        builder.Fact<SplitImageFact>(f =>
+        {
+            // This seems useless?
+            // f.NaturalKey((x, db) => new
+            // {
+            //     x.PageNumber,
+            //     // NOTE: Cannot have ref at any point in an expression.... this is so dumb
+            //     // If we generate extension properties for all of these and make our compiler
+            //     // be able translate them to sql, we'll be fine.
+            //     // TODO: Search if this is possible to do.
+            //     db.Get(x.Execution).Data.Pdf,
+            // });
+
+            // f.DependsOn(x => x.Execution)
+            //     .RecreateAlways()
+            //     .SelectFromSlot(scannedPdfSlot)
+            //     .Matching((x, db) => db.Get(x.Execution).Data.Pdf);
+
+            f.FulfilsSlot(latestImage, x => x.OutputImage);
+        });
+
+        builder.Fact<PdfSplitExecutionFact>(f =>
+        {
+            f.NaturalKey(x => x.Pdf);
+            f.DependsOn(x => x.SourceFact)
+                .RecreateWhenAnyOfTheseChange(x => x.Version)
+                .SelectFromSlot(scannedPdfSlot);
+        });
+
+        builder.Fact<StudentThesisImportBatchFact>(f =>
+        {
+            f.NaturalKey(x => x.ImportedHash);
+        });
+
+        builder.Fact<StudentThesisAssignmentFact>(f =>
+        {
+            f.NaturalKey(x => x.Thesis);
+
+            // This should be the default
+            f.DependsOn(x => x.SourceId)
+                .RecreateAlways();
+
+            f.FulfilsSlot(thesisAssignmentSlot, x => x.Thesis);
+        });
+    }
+}
+
 // TODO: Need a builder for the implementations of these.
-// var builder = new Builder();
-// builder.Fact<ConcreteType>(f =>
-// {
-//     // This must take Expression<Func> in order to facilitate the query that searches DB for dependents
-//     // Also when compiling this should be replaced with (in x) => .... to remove the copy
-//     f.Dependency<OtherType>(x => (FactId<OtherType>) x.Fact1Id)
-//         .PartialHash(
-//             // also ref struct with ref field to the data and ref to common data.
-//             FactRef<OtherType> otherFact,
-//             // ref struct that has a ref field linking to 
-//             HashBuilder hashBuilder) =>
-//     {
-//         hashBuilder.Append(otherFact.Data.A);
-//         hashBuilder.Append(otherFact.Data.B);
-//         hashBuilder.Append(otherFact.CommonData.RunId);
-
-//         // TODO: Maybe source generate extension properties so this looks like this
-//         // hashBuilder.Append(otherFact.A);
-//         // hashBuilder.Append(otherFact.B);
-//         // hashBuilder.Append(otherFact.RunId);
-//     });
-
-//     // Uses full hash
-//     f.Dependency(x => x.Fact2Id);
-
-//     f.Dependency(x => x.Fact3Id).PartialHash((a, hash) =>
-//     {
-//     });
-// });
 public interface IFactDependencyHasher<T>
 {
     public Hash GetHash(
