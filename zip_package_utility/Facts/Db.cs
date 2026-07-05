@@ -296,7 +296,7 @@ public sealed class FactTypeCollectionBuilder
         return builder;
     }
 
-    public Slot<TKey> DeclareSlot<TKey>()
+    public Slot<TKey> DeclareCurrentSelection<TKey>()
     {
         return new();
     }
@@ -326,7 +326,7 @@ public sealed class FactTypeBuilder<T>
         return new();
     }
 
-    public void FulfilsSlot<TKey>(
+    public void ProvidesCurrent<TKey>(
         Slot<TKey> slot,
         Expression<Func<T, FactDb, TKey>> factory)
     {
@@ -334,7 +334,7 @@ public sealed class FactTypeBuilder<T>
         _ = factory;
     }
 
-    public void FulfilsSlot<TKey>(
+    public void ProvidesCurrent<TKey>(
         Slot<TKey> slot,
         Expression<Func<T, TKey>> searchKeySelector)
     {
@@ -342,7 +342,7 @@ public sealed class FactTypeBuilder<T>
         _ = searchKeySelector;
     }
 
-    public void FulfilsSlotWithNaturalKey<TKey>(
+    public void ProvidesCurrentWithNaturalKey<TKey>(
         Slot<TKey> slot)
     {
     }
@@ -370,24 +370,24 @@ public sealed class FactHelper<TFact, TDependency>
         //     return this;
         // }
 
-        public DependencyBuilder RecreateAlways()
+        public DependencyBuilder InvalidatedAlways()
         {
             return this;
         }
 
-        public DependencyBuilder RecreateWhenAnythingChanges()
+        public DependencyBuilder InvalidatedWhenAnyFieldChanges()
         {
             return this;
         }
 
-        public DependencyBuilder RecreateWhenAnyOfTheseChange<TFields>(
+        public DependencyBuilder InvalidatedWhenAnyOfTheseChange<TFields>(
             Expression<Func<TDependency, TFields>> selector)
         {
             return this;
         }
 
         // Whether it's required is implied via whether it's FactId or OptionalFactId.
-        public SlotSelectorBuilder<TKey> SelectFromSlot<TKey>(Slot<TKey> slot)
+        public SlotSelectorBuilder<TKey> ConsumesCurrent<TKey>(Slot<TKey> slot)
         {
             return new();
         }
@@ -396,7 +396,7 @@ public sealed class FactHelper<TFact, TDependency>
     public sealed class SlotSelectorBuilder<TKey>
     {
         // This is the default, doesn't need to be called.
-        public void MatchingNaturalKey()
+        public void MatchingOwnNaturalKey()
         {
         }
         public void Matching(Expression<Func<TFact, TKey>> selector)
@@ -461,7 +461,7 @@ public sealed class FactArrayHelper<
         }
 
         // Whether it's required is implied via whether it's FactId or OptionalFactId.
-        public SlotBuilder<TKey> SelectFromSlot<TKey>(Slot<TKey> slot)
+        public SlotBuilder<TKey> SelectLatest<TKey>(Slot<TKey> slot)
         {
             ApplyToAll(_data);
             return new(_data);
@@ -576,17 +576,17 @@ public static class BuilderUsage
         Slot<LocalThesisId> thesisAssignmentSlot,
         Expression<Func<TFact, OverridableThesisAssignment>> selector)
     {
-        Expression<Func<TFact, FactId<StudentThesisAssignmentFact>> factSelector = default!;
+        Expression<Func<TFact, OptionalFactId<StudentThesisAssignmentFact>> factSelector = default!;
         Expression<Func<TFact, LocalThesisId>> effectiveThesisSelector = default!;
 
         var dep = f
             .DependsOn(factSelector);
 
         dep
-            .SelectFromSlot(thesisAssignmentSlot)
+            .ConsumesCurrent(thesisAssignmentSlot)
             .Matching(effectiveThesisSelector);
 
-        f.FulfilsSlot(thesisAssignmentSlot, effectiveThesisSelector);
+        f.ProvidesCurrent(thesisAssignmentSlot, effectiveThesisSelector);
         return dep;
     }
 
@@ -609,18 +609,18 @@ public static class BuilderUsage
     {
         var builder = new FactTypeCollectionBuilder();
 
-        var latestImage = builder.DeclareSlot<DocumentId>();
-        var scannedPageSlot = builder.DeclareSlot<ThesisDocumentSlot>();
-        var scannedPdfSlot = builder.DeclareSlot<DocumentId>();
-        var latestThesisPdf = builder.DeclareSlot<DocumentId>();
-        var thesisAssignmentSlot = builder.DeclareSlot<LocalThesisId>();
+        var scannedImage = builder.DeclareCurrentSelection<DocumentId>();
+        var scannedPage = builder.DeclareCurrentSelection<ThesisDocumentSlot>();
+        var scannedPdf = builder.DeclareCurrentSelection<DocumentId>();
+        var thesisPdf = builder.DeclareCurrentSelection<DocumentId>();
+        var thesisAssignment = builder.DeclareCurrentSelection<LocalThesisId>();
 
         var inputDocument = builder.Fact<InputDocumentFact>(f =>
         {
             f.NaturalKey(x => x.DocumentId);
 
-            f.FulfilsSlotWithNaturalKey(latestImage);
-            f.FulfilsSlotWithNaturalKey(latestThesisPdf);
+            f.ProvidesCurrentWithNaturalKey(scannedImage);
+            f.ProvidesCurrentWithNaturalKey(thesisPdf);
         });
         _ = inputDocument;
 
@@ -629,25 +629,25 @@ public static class BuilderUsage
         {
             f.NaturalKey(x => x.Image);
             f.DependsOn(x => x.SourceImageFact)
-                .RecreateWhenAnythingChanges()
-                .SelectFromSlot(latestImage)
-                .MatchingNaturalKey();
+                .InvalidatedWhenAnyFieldChanges()
+                .ConsumesCurrent(scannedImage)
+                .MatchingOwnNaturalKey();
         });
         builder.Fact<ScannedImageThesisAssignmentFact>(f =>
         {
             f.NaturalKey(x => x.Image);
 
             f.DependsOn(x => x.ImageData)
-                .RecreateWhenAnyOfTheseChange(x => new 
+                .InvalidatedWhenAnyOfTheseChange(x => new 
                 {
                     x.StudentName, 
                     x.ThesisTitle,
                 })
-                .SelectFromSlot(latestImage);
-            
+                .ConsumesCurrent(scannedImage)
+                .MatchingOwnNaturalKey();
 
-            f.FulfilsSlot(thesisAssignmentSlot, x => x.Thesis.EffectiveThesisId);
-            f.FulfilsSlot(scannedPageSlot, (x, db) => new(
+            f.ProvidesCurrent(thesisAssignment, x => x.Thesis.EffectiveThesisId);
+            f.ProvidesCurrent(scannedPage, (x, db) => new(
                 x.Thesis.EffectiveThesisId,
                 // Functions need to get registered somehow.
                 // And have their mapping duplicated in SQL if this is going to be used.
@@ -655,7 +655,7 @@ public static class BuilderUsage
                 // I HAVE to look for alternatives, this is not sustainable.
                 MapDocumentSlot(db.Get(x.ImageData))));
 
-            f.OverridableThesis(thesisAssignmentSlot, x => x.Thesis);
+            f.OverridableThesis(thesisAssignment, x => x.Thesis);
         });
 
         builder.Fact<ThesisPdfDataExtractionFact>(f =>
@@ -663,9 +663,9 @@ public static class BuilderUsage
             f.NaturalKey(x => x.Pdf);
 
             f.DependsOn(x => x.SourcePdfFact)
-                .RecreateWhenAnyOfTheseChange(x => x.Version)
-                .SelectFromSlot(latestThesisPdf)
-                .MatchingNaturalKey();
+                .InvalidatedWhenAnyOfTheseChange(x => x.Version)
+                .ConsumesCurrent(thesisPdf)
+                .MatchingOwnNaturalKey();
         });
 
         builder.Fact<ThesisPdfThesisAssignmentFact>(f =>
@@ -673,13 +673,14 @@ public static class BuilderUsage
             f.NaturalKey(x => x.Pdf);
 
             f.DependsOn(x => x.ThesisPdfData)
-                .RecreateWhenAnyOfTheseChange(x => new
+                .InvalidatedWhenAnyOfTheseChange(x => new
                 {
                     x.TitlePages,
                 })
-                .SelectFromSlot(latestThesisPdf);
+                .ConsumesCurrent(thesisPdf)
+                .MatchingOwnNaturalKey();
 
-            f.OverridableThesis(thesisAssignmentSlot, x => x.Thesis);
+            f.OverridableThesis(thesisAssignment, x => x.Thesis);
         });
 
         builder.Fact<CompletePackageFact>(f =>
@@ -688,26 +689,26 @@ public static class BuilderUsage
 
             f.DependsOnEach(x => x.ScannedPages, item => item.AssignmentFact)
                 .RecreateWhenAnyOfTheseChange(x => x.Image)
-                .SelectFromSlot(scannedPageSlot)
+                .SelectLatest(scannedPage)
                 .Matching(c => new(c.Fact.ThesisAssignment.EffectiveThesisId, c.Index));
 
             f.DependsOn(x => x.ThesisPdf.AssignmentFact)
-                .RecreateWhenAnyOfTheseChange(x => x.Pdf)
+                .InvalidatedWhenAnyOfTheseChange(x => x.Pdf)
                 // This code is duplicated, we want a helper here.
-                .SelectFromSlot(thesisAssignmentSlot)
+                .ConsumesCurrent(thesisAssignment)
                 .Matching(x => x.ThesisAssignment.EffectiveThesisId);
 
             // Strictly speaking, this just needs document recreation.
-            f.OverridableThesis(thesisAssignmentSlot, x => x.ThesisAssignment);
+            f.OverridableThesis(thesisAssignment, x => x.ThesisAssignment);
         });
 
         builder.Fact<PdfSplitExecutionFact>(f =>
         {
             f.NaturalKey(x => x.Pdf);
             f.DependsOn(x => x.SourceFact)
-                .RecreateWhenAnythingChanges()
-                .SelectFromSlot(latestThesisPdf)
-                .MatchingNaturalKey();
+                .InvalidatedWhenAnyFieldChanges()
+                .ConsumesCurrent(thesisPdf)
+                .MatchingOwnNaturalKey();
         });
 
         // This one needs more thought. It's not clear how this is going to be invalidated.
@@ -730,15 +731,15 @@ public static class BuilderUsage
             //     .SelectFromSlot(scannedPdfSlot)
             //     .Matching((x, db) => db.Get(x.Execution).Data.Pdf);
 
-            f.FulfilsSlot(latestImage, x => x.OutputImage);
+            f.ProvidesCurrent(scannedImage, x => x.OutputImage);
         });
 
         builder.Fact<PdfSplitExecutionFact>(f =>
         {
             f.NaturalKey(x => x.Pdf);
             f.DependsOn(x => x.SourceFact)
-                .RecreateWhenAnyOfTheseChange(x => x.Version)
-                .SelectFromSlot(scannedPdfSlot);
+                .InvalidatedWhenAnyOfTheseChange(x => x.Version)
+                .ConsumesCurrent(scannedPdf);
         });
 
         builder.Fact<StudentThesisImportBatchFact>(f =>
@@ -752,9 +753,9 @@ public static class BuilderUsage
 
             // This should be the default
             f.DependsOn(x => x.SourceId)
-                .RecreateAlways();
+                .InvalidatedAlways();
 
-            f.FulfilsSlot(thesisAssignmentSlot, x => x.Thesis);
+            f.ProvidesCurrent(thesisAssignment, x => x.Thesis);
         });
     }
 }
