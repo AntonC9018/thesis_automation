@@ -10,7 +10,7 @@ namespace ThesisReview;
 
 public readonly record struct ThesisAssignment(
     DocumentId Document,
-    LocalThesisId Thesis);
+    ThesisId Thesis);
 
 public readonly record struct ThesisAssignmentResult(
     List<ThesisAssignment> Items);
@@ -33,12 +33,10 @@ public readonly record struct ThesisAssignmentErrorSink(
     public void NotMatched(StudentMatchError matchError)
     {
     }
-    public void MoreThanOneThesis(LocalThesisId[] matchedIds)
+    public void MoreThanOneThesis(ThesisId[] matchedIds)
     {
     }
 }
-
-public sealed class Thesis
 
 public sealed class ThesisToDocumentAssigner(
     [param: FromKeyedServices(NameMappingKeys.Student)] INameRemapper _nameRemapper,
