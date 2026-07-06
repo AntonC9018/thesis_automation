@@ -15,7 +15,7 @@ public sealed class GetDependentFactsQueryBuilder
     }
 
     public void AddKeySelector(
-        ConsumerType dependentType,
+        SelectionConsumerType dependentType,
         object selector)
     {
         throw new NotImplementedException();
@@ -57,16 +57,25 @@ public interface IDependencyFieldSet
 {
     public bool IsAlways { get; }
     bool IsAllFields { get; }
+    // Might not have this if the check function itself is 
+    IEnumerable<IFieldModel> Fields { get; }
+}
+
+public interface IFieldModel
+{
+    string Path { get; }
+    // string DbName { get; }
+}
+
+public interface INewSelectionProviderResolver
+{
+    ISelectionBindingDefinition Definition { get; }
+    public (OptionalFactId New, OptionalFactId Existing) GetProviders(FactId consumer);
 }
 
 public interface ICurrentFactIdFieldSelectionHelper
 {
-    public Type ConsumerType { get; }
-    public Type ProviderType { get; }
-    public (
-        OptionalFactId New,
-        OptionalFactId Existing) GetProviders(FactId consumer);
-    public IDependencyFieldSet GetFieldSetSelector();
+
 }
 
 public sealed class InvalidatedFactCollection : IEnumerable<FactId>
@@ -80,12 +89,12 @@ public sealed class InvalidatedFactCollection : IEnumerable<FactId>
 
 public interface IQuerySelectionBuilder
 {
-    public void AddKeySelector(SelectionConsumerType dependentType, IDefinitionSelector selector);
+    public void AddSelectionBinding(ISelectionBindingDefinition binding);
 }
 
 public sealed class QuerySelectionBuilder<TFact, TKey>(FactDb _db) : IQuerySelectionBuilder
 {
-    public void AddKeySelector(SelectionConsumerType dependentType, IDefinitionSelector selector)
+    public void AddKeySelector()
     {
         throw new NotImplementedException();
     }
@@ -114,18 +123,18 @@ public static class Functionality
 
         foreach (var selection in selections)
         {
-            var consumerTypes = selection.ConsumerTypes;
-            if (consumerTypes.IsEmpty)
+            var consumerFields = selection.ConsumerFields;
+            if (consumerFields.IsEmpty)
             {
                 continue;
             }
 
             // This could be done in a myriad of ways, should minimize virtual calls in the end.
             var selectionBuilder = queryBuilder.AddSelection(selection);
-            foreach (var consumerType in consumerTypes)
+            foreach (var consumerField in consumerFields)
             {
-                var selector = consumerType.GetKeySelector(selection);
-                selectionBuilder.AddKeySelector(consumerType, selector);
+                var selector = consumerField.(selection);
+                selectionBuilder.AddKeySelector(consumerField, selector);
             }
         }
 

@@ -4,7 +4,7 @@ using ThesisReview;
 
 namespace FactDatabase.Usage;
 
-public readonly record struct ThesisDocumentSlot(
+public readonly record struct ScannedThesisDocumentKey(
     ThesisId Thesis,
     ScannedThesisImageType Type);
 
@@ -12,7 +12,7 @@ public static class BuilderUsage
 {
     public static FactHelper<TFact, StudentThesisAssignmentFact>.DependencyBuilder OverridableThesis<TFact>(
         this FactTypeBuilder<TFact> f,
-        Slot<ThesisId> thesisAssignmentSlot,
+        SelectionDeclaration<ThesisId> thesisAssignment,
         Expression<Func<TFact, OverridableThesisAssignment>> selector)
     {
         Expression<Func<TFact, OptionalFactId<StudentThesisAssignmentFact>> factSelector = default!;
@@ -22,13 +22,14 @@ public static class BuilderUsage
             .DependsOn(factSelector);
 
         dep
-            .ConsumesCurrent(thesisAssignmentSlot)
+            .ConsumesCurrent(thesisAssignment)
             .Matching(effectiveThesisSelector);
 
-        f.ProvidesCurrent(thesisAssignmentSlot, effectiveThesisSelector);
+        f.ProvidesCurrent(thesisAssignment, effectiveThesisSelector);
         return dep;
     }
 
+    // TODO: Make sure the code that does conversion from expression to sql knows about this function.
     private static ScannedThesisImageType MapDocumentSlot(
         FactAccessor<ScannedImageDataExtractionFact> fact)
     {
@@ -49,10 +50,10 @@ public static class BuilderUsage
         var builder = new FactTypeCollectionBuilder();
 
         var scannedImage = builder.DeclareCurrentSelection<DocumentId>();
-        var scannedPage = builder.DeclareCurrentSelection<ThesisDocumentSlot>();
+        var scannedPage = builder.DeclareCurrentSelection<ScannedThesisDocumentKey>();
         var scannedPdf = builder.DeclareCurrentSelection<DocumentId>();
         var thesisPdf = builder.DeclareCurrentSelection<DocumentId>();
-        var thesisAssignment = builder.DeclareCurrentSelection<ThesisId>();
+        var assignedThesis = builder.DeclareCurrentSelection<ThesisId>();
 
         var inputDocument = builder.Fact<InputDocumentFact>(f =>
         {
@@ -83,9 +84,8 @@ public static class BuilderUsage
                     x.ThesisTitle,
                 })
                 .ConsumesCurrent(scannedImage)
-                .MatchingOwnNaturalKey();
+                .Matching(x => x.Image);
 
-            f.ProvidesCurrent(thesisAssignment, x => x.Thesis.EffectiveThesisId);
             f.ProvidesCurrent(scannedPage, (x, db) => new(
                 x.Thesis.EffectiveThesisId,
                 // Functions need to get registered somehow.
@@ -94,7 +94,10 @@ public static class BuilderUsage
                 // I HAVE to look for alternatives, this is not sustainable.
                 MapDocumentSlot(db.Get(x.ImageData))));
 
-            f.OverridableThesis(thesisAssignment, x => x.Thesis);
+            f.DependsOn(x => x.Thesis.Fact)
+                .InvalidatedWhenAnyFieldChanges()
+                .ConsumesCurrent(assignedThesis)
+                .Matching(x => x.Thesis.EffectiveThesisId);
         });
 
         builder.Fact<ThesisPdfDataExtractionFact>(f =>
@@ -104,7 +107,7 @@ public static class BuilderUsage
             f.DependsOn(x => x.SourcePdfFact)
                 .InvalidatedWhenAnyOfTheseChange(x => x.Version)
                 .ConsumesCurrent(thesisPdf)
-                .MatchingOwnNaturalKey();
+                .Matching(x => x.Pdf);
         });
 
         builder.Fact<ThesisPdfThesisAssignmentFact>(f =>
@@ -119,7 +122,7 @@ public static class BuilderUsage
                 .ConsumesCurrent(thesisPdf)
                 .MatchingOwnNaturalKey();
 
-            f.OverridableThesis(thesisAssignment, x => x.Thesis);
+            f.OverridableThesis(assignedThesis, x => x.Thesis);
         });
 
         builder.Fact<CompletePackageFact>(f =>
@@ -134,11 +137,11 @@ public static class BuilderUsage
             f.DependsOn(x => x.ThesisPdf.AssignmentFact)
                 .InvalidatedWhenAnyOfTheseChange(x => x.Pdf)
                 // This code is duplicated, we want a helper here.
-                .ConsumesCurrent(thesisAssignment)
+                .ConsumesCurrent(assignedThesis)
                 .Matching(x => x.ThesisAssignment.EffectiveThesisId);
 
             // Strictly speaking, this just needs document recreation.
-            f.OverridableThesis(thesisAssignment, x => x.ThesisAssignment);
+            f.OverridableThesis(assignedThesis, x => x.ThesisAssignment);
         });
 
         builder.Fact<PdfSplitExecutionFact>(f =>
@@ -154,21 +157,16 @@ public static class BuilderUsage
         // We have no way of checking, so invalidate always?
         builder.Fact<SplitImageFact>(f =>
         {
-            // This seems useless?
-            // f.NaturalKey((x, db) => new
-            // {
-            //     x.PageNumber,
-            //     // NOTE: Cannot have ref at any point in an expression.... this is so dumb
-            //     // If we generate extension properties for all of these and make our compiler
-            //     // be able translate them to sql, we'll be fine.
-            //     // TODO: Search if this is possible to do.
-            //     db.Get(x.Execution).Data.Pdf,
-            // });
+            f.NaturalKey((x, db) => new
+            {
+                x.PageNumber,
+                db.Get(x.Execution).Data.Pdf,
+            });
 
-            // f.DependsOn(x => x.Execution)
-            //     .RecreateAlways()
-            //     .SelectFromSlot(scannedPdfSlot)
-            //     .Matching((x, db) => db.Get(x.Execution).Data.Pdf);
+            f.DependsOn(x => x.Execution)
+                .InvalidatedAlways()
+                .ConsumesCurrent(scannedPdf)
+                .Matching((x, db) => db.Get(x.Execution).Data.Pdf);
 
             f.ProvidesCurrent(scannedImage, x => x.OutputImage);
         });
@@ -194,7 +192,7 @@ public static class BuilderUsage
             f.DependsOn(x => x.SourceId)
                 .InvalidatedAlways();
 
-            f.ProvidesCurrent(thesisAssignment, x => x.Thesis);
+            f.ProvidesCurrent(assignedThesis, x => x.Thesis);
         });
     }
 }

@@ -13,7 +13,7 @@ public sealed class FactTypeCollectionBuilder
         return builder;
     }
 
-    public Slot<TKey> DeclareCurrentSelection<TKey>()
+    public SelectionDeclaration<TKey> DeclareCurrentSelection<TKey>()
     {
         return new();
     }
@@ -44,7 +44,7 @@ public sealed class FactTypeBuilder<T>
     }
 
     public void ProvidesCurrent<TKey>(
-        Slot<TKey> slot,
+        SelectionDeclaration<TKey> slot,
         Expression<Func<T, FactDb, TKey>> factory)
     {
         _ = slot;
@@ -52,7 +52,7 @@ public sealed class FactTypeBuilder<T>
     }
 
     public void ProvidesCurrent<TKey>(
-        Slot<TKey> slot,
+        SelectionDeclaration<TKey> slot,
         Expression<Func<T, TKey>> searchKeySelector)
     {
         _ = slot;
@@ -60,12 +60,12 @@ public sealed class FactTypeBuilder<T>
     }
 
     public void ProvidesCurrentWithNaturalKey<TKey>(
-        Slot<TKey> slot)
+        SelectionDeclaration<TKey> slot)
     {
     }
 }
 
-public sealed class Slot<TKey>
+public sealed class SelectionDeclaration<TKey>
 {
 }
 
@@ -90,7 +90,7 @@ public sealed class FactHelper<TFact, TDependency>
         }
 
         // Whether it's required is implied via whether it's FactId or OptionalFactId.
-        public SlotSelectorBuilder<TKey> ConsumesCurrent<TKey>(Slot<TKey> slot)
+        public SlotSelectorBuilder<TKey> ConsumesCurrent<TKey>(SelectionDeclaration<TKey> slot)
         {
             return new();
         }
@@ -164,7 +164,7 @@ public sealed class FactArrayHelper<
         }
 
         // Whether it's required is implied via whether it's FactId or OptionalFactId.
-        public SlotBuilder<TKey> SelectLatest<TKey>(Slot<TKey> slot)
+        public SlotBuilder<TKey> SelectLatest<TKey>(SelectionDeclaration<TKey> slot)
         {
             ApplyToAll(_data);
             return new(_data);
