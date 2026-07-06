@@ -1,23 +1,186 @@
+using System.Collections;
+using ScheduleLib.Helper.Helper;
+
 namespace FactDatabase;
+
+public sealed class GetDependentFactsQueryBuilder
+{
+    private TaskExecutionContext context;
+    private FactDb db;
+
+    public GetDependentFactsQueryBuilder(TaskExecutionContext context, FactDb db)
+    {
+        this.context = context;
+        this.db = db;
+    }
+
+    public void AddKeySelector(
+        ConsumerType dependentType,
+        object selector)
+    {
+        throw new NotImplementedException();
+    }
+
+    public QueryModel Build(TaskExecutionContext context)
+    {
+        throw new NotImplementedException();
+    }
+
+    public IQuerySelectionBuilder AddSelection(SelectionDefinition selection)
+    {
+        throw new NotImplementedException();
+    }
+
+    internal void AddSources(Type type, IEnumerable<FactId> enumerable)
+    {
+        throw new NotImplementedException();
+    }
+
+    public void AddSources(NewFactsReadCollection newFacts)
+    {
+        foreach (var type in newFacts.Types)
+        {
+            AddSources(type, newFacts.IdsByType(type));
+        }
+    }
+}
+
+public sealed class QueryModel
+{
+    // Some storage of keys
+    // Mapping back to selections
+    // Idk?
+    public async Task<InvalidatedFactCollection> Run() => throw new NotImplementedException();
+}
+
+public interface IDependencyFieldSet
+{
+    public bool IsAlways { get; }
+    bool IsAllFields { get; }
+}
+
+public interface ICurrentFactIdFieldSelectionHelper
+{
+    public Type ConsumerType { get; }
+    public Type ProviderType { get; }
+    public (
+        OptionalFactId New,
+        OptionalFactId Existing) GetProviders(FactId consumer);
+    public IDependencyFieldSet GetFieldSetSelector();
+}
+
+public sealed class InvalidatedFactCollection : IEnumerable<FactId>
+{
+    public IEnumerable<ICurrentFactIdFieldSelectionHelper> Selections => throw new NotImplementedException();
+    public IEnumerable<FactId> ForSelection(ICurrentFactIdFieldSelectionHelper selection) => throw new NotImplementedException();
+    public IEnumerator<FactId> GetEnumerator() => throw new NotImplementedException();
+    IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
+    public IEnumerable<FactId> NotIn(IEnumerable<FactId> x) => throw new NotImplementedException();
+}
+
+public interface IQuerySelectionBuilder
+{
+    public void AddKeySelector(SelectionConsumerType dependentType, IDefinitionSelector selector);
+}
+
+public sealed class QuerySelectionBuilder<TFact, TKey>(FactDb _db) : IQuerySelectionBuilder
+{
+    public void AddKeySelector(SelectionConsumerType dependentType, IDefinitionSelector selector)
+    {
+        throw new NotImplementedException();
+    }
+}
+
+public interface IFactLoader
+{
+    public Task Load(
+        TaskExecutionContext context,
+        FactDb db,
+        IEnumerable<FactId> idsToLoad);
+}
 
 public static class Functionality
 {
-    private static Task<IEnumerable<FactId>> InvalidateFacts<TNewFact>(
+    private static async Task<InvalidatedFactCollection> LoadPotentiallyInvalidatedFacts(
+        NewFactsReadCollection newFacts,
         TaskExecutionContext context,
-        FactDb db,
-        IEnumerable<FactId> newFacts)
+        IFactLoader loader,
+        FactDb db)
     {
-        // 2. Find facts with the same type that depend on the same set of facts in the db?
-        var selections = db.Model.GetProvidedSelections<TNewFact>();
+        var selections = db.Model.GetProvidedSelections(newFacts.Types);
+
+        var queryBuilder = new GetDependentFactsQueryBuilder(context, db);
+        queryBuilder.AddSources(newFacts);
+
         foreach (var selection in selections)
         {
-            var dependentTypes = selections.GetDependentTypes();
+            var consumerTypes = selection.ConsumerTypes;
+            if (consumerTypes.IsEmpty)
+            {
+                continue;
+            }
+
+            // This could be done in a myriad of ways, should minimize virtual calls in the end.
+            var selectionBuilder = queryBuilder.AddSelection(selection);
+            foreach (var consumerType in consumerTypes)
+            {
+                var selector = consumerType.GetKeySelector(selection);
+                selectionBuilder.AddKeySelector(consumerType, selector);
+            }
         }
 
+        // This would be something like
+        // 1. (foreach selector)
+        //    new facts -> selector keys -> temp tables for the keys
+        //
+        // 2. (foreach provider_selector, consumer_selector) 
+        //    (foreach consumer_provider_selector) -- all selectors that the consumer provides???
+        //                                         -- or the natrual key? this needs examples...
+        // 
+        // SELECT TOP(consumer.id) FROM $consumer as consumer
+        // -- Only invalidate the current facts? Is that correct?
+        // GROUP BY $consumer_provider_selector(consumer)
+        // ORDER BY DESCENDING consumer.created_at
+        // --
+        // LEFT JOIN $provider AS previous_provider 
+        // ON previous_provider.id = consumer.provider_id 
+        // -- this only keeps the matching keys
+        // INNER JOIN $temp_table_with_new_selector_keys as new_selector_key
+        // ON $consumer_key_selector(consumer) = new_selector_key
+        // --
+        // LEFT JOIN (
+        //     SELECT TOP(*) FROM $provider as provider
+        //     GROUP BY $provider_selector(provider)
+        //     ORDER BY DESCENDING provider.created_at) AS current_provider
+        // WHERE $provider_selector(current_provider) = $consumer_selector(consumer)
+        // WHERE previous_provider.id != current_provider.id
+        // 
+        // 3. Merge all the ids we got into one or by type idk and order by fact_id.
+        // 4. Also make sure the dependencies are loaded up to the needed level.
+        var query = queryBuilder.Build(context);
 
+        var invalidatedFacts = await query.Run();
 
-        // 3. Get dependents of the updated facts.
-        // 4. Pull them from the database.
+        // Instead of doing this could have a db temp table with 
+        // the ids currently loaded in the application.
+        var loadedFacts = db.GetLoadedFacts();
+        var notLoadedFacts = invalidatedFacts.NotIn(loadedFacts);
+
+        await loader.Load(context, db, notLoadedFacts);
+        return invalidatedFacts;
+    }
+
+    // Assumes new facts are already in
+    // Return invalidated facts
+    public static async Task<IEnumerable<FactId>> InvalidateFacts(
+        TaskExecutionContext context,
+        IFactLoader loader,
+        FactDb db)
+    {
+        // Then:
+        // 1. Fields that actually invalidate them are checked against the previous dependencies.
+        // 2. 
+
         // 5. Get previous hash for each (stored in a field)
         // 6. Compute the new hash for each. 
         //    We have the database model that stores the properties that give you the ids.
@@ -25,20 +188,94 @@ public static class Functionality
         //    that computes the hash for that field.
         //    Note that this is not available in the db.
         // 7. Compare old hash to new hash, return the facts that didn't match.
-    }
 
-    // Assumes new facts are already in
-    // Return invalidated facts
-    public static Task<IEnumerable<FactId>> InvalidateFacts(
-        TaskExecutionContext context,
-        FactDb db)
-    {
-        // 1. Get dependencies of updated facts
+        // TODO: We probably won't do this for all types, but for one type at a time.
         var newFacts = db.GetNewFacts();
-        foreach (var newFact in newFacts)
+        var potentiallyInvalidatedFacts = await LoadPotentiallyInvalidatedFacts(
+            newFacts,
+            context,
+            loader,
+            db);
+
+        Dictionary<FactId, HashBuilder> _newHashes = new();
+        foreach (var invalidatedId in potentiallyInvalidatedFacts)
         {
+            _newHashes.Add(invalidatedId, new());
         }
 
+        HashSet<FactId> actuallyInvalidatedFacts = new();
 
+        // Here we're checking if any of the provider fields changed in the new provider.
+        // TODO: Could this be done in the db rather than here?
+        // Could this lead to multiple consumers being updated in a different way?
+        foreach (var selection in potentiallyInvalidatedFacts.Selections)
+        {
+            var potentiallyInvalidatedFactsForSelection = potentiallyInvalidatedFacts.ForSelection(selection);
+            var fieldSelector = selection.GetFieldSetSelector();
+
+            foreach (var potentiallyInvalidatedId in potentiallyInvalidatedFactsForSelection)
+            {
+                // Instead, could construct the hash and check it against the stored dependency hash.
+                var providers = selection.GetProviders(potentiallyInvalidatedId);
+                if (providers.New == providers.Existing)
+                {
+                    continue;
+                }
+
+                // This should be under a generic
+                bool selectionTheSame = IsSelectionEqual(
+                    db,
+                    fieldSelector,
+                    providers);
+                // Could also have this return the list of changed fields.
+                if (!selectionTheSame)
+                {
+                    actuallyInvalidatedFacts.Add(potentiallyInvalidatedId);
+                }
+            }
+        }
+
+        // TODO:
+        // Create new facts for one that did not effectively change 
+        // with just the fact ids pointing at the new facts that superseded them.
+
+        return actuallyInvalidatedFacts;
+    }
+
+    private static bool IsSelectionEqual(
+        FactDb db,
+        IDependencyFieldSet fieldSelector,
+        (OptionalFactId New, OptionalFactId Existing) providers)
+    {
+        if (providers.New.HasValue != providers.Existing.HasValue)
+        {
+            return false;
+        }
+        var new_ = db.Get(providers.New.Id);
+        var old_ = db.Get(providers.Existing.Id);
+        
+        if (fieldSelector.IsAlways)
+        {
+            return false;
+        }
+        if (fieldSelector.IsAllFields)
+        {
+            if (new_.CommonData.FullContentHash != old_.CommonData.FullContentHash)
+            {
+                return false;
+            }
+        }
+
+        // Dumb implementation: (should go into a concrete impl ideally)
+        // foreach (var field in fieldSelector)
+        // {
+        //     if (field.Get(providers.New) != field.Get(providers.Existing))
+        //     {
+        //         return false;
+        //     }
+        // }
+        return true;
+
+        throw new NotImplementedException();
     }
 }

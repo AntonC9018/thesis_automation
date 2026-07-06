@@ -1,7 +1,5 @@
 using System.Collections;
 using System.Diagnostics;
-using DocumentDatabase;
-using ScheduleLib.Helper.Helper;
 
 namespace FactDatabase;
 
@@ -147,89 +145,29 @@ public readonly struct FactAccessor(
     }
 }
 
-public sealed class FactDbModel
-{
-    public IFactDependencyHasher<T> GetHasher<T>() => throw new NotImplementedException();
-    public IEnumerable<FactId> GetNewFacts() => throw new NotImplementedException();
-    public SelectionDefinitionCollection GetProvidedSelections<T>() => throw new NotImplementedException();
-}
-
 public sealed class FactDb
 {
     public FactAccessor Get(FactId id) => new(this, id);
     public FactAccessor<T> Get<T>(FactId<T> id) => Get(id.Id).As<T>();
     internal T GetTempFactDataRef<T>(FactId<T> id) => throw new NotImplementedException();
     internal CommonFactData GetTempCommonFactDataRef(FactId id) => throw new NotImplementedException();
+
     public Type GetTypeOfId(FactId id) => throw new NotImplementedException();
+    public NewFactsReadCollection GetNewFacts() => throw new NotImplementedException();
+    public LoadedFactsCollection GetLoadedFacts() => throw new NotImplementedException();
+
     public FactDbModel Model => throw new NotImplementedException();
 }
 
-public sealed class SelectionDefinitionCollection : IReadOnlyList<SelectionDefinition>
+public sealed class LoadedFactsCollection : IEnumerable<FactId>
 {
-    public SelectionDefinition this[int index] => throw new NotImplementedException();
-    public int Count => throw new NotImplementedException();
-    public IEnumerator<SelectionDefinition> GetEnumerator()
-    {
-        throw new NotImplementedException();
-    }
-
-    IEnumerator IEnumerable.GetEnumerator()
-    {
-        return GetEnumerator();
-    }
+    public IEnumerator<FactId> GetEnumerator() => throw new NotImplementedException();
+    IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
 }
 
-public sealed class SelectionDefinition
+public sealed class NewFactsReadCollection
 {
-    public void GetDependentTypes()
-    {
-        throw new NotImplementedException();
-    }
-}
-
-public sealed class DependentTypeCollection
-{
-}
-
-public static class Functionality
-{
-    private static Task<IEnumerable<FactId>> InvalidateFacts<TNewFact>(
-        TaskExecutionContext context,
-        FactDb db,
-        IEnumerable<FactId> newFacts)
-    {
-        // 2. Find facts with the same type that depend on the same set of facts in the db?
-        var selections = db.Model.GetProvidedSelections<TNewFact>();
-        foreach (var selection in selections)
-        {
-            var dependentTypes = selections.GetDependentTypes();
-        }
-
-
-
-        // 3. Get dependents of the updated facts.
-        // 4. Pull them from the database.
-        // 5. Get previous hash for each (stored in a field)
-        // 6. Compute the new hash for each. 
-        //    We have the database model that stores the properties that give you the ids.
-        //    We just need to pass the new overriden ids in place of old ones in the function 
-        //    that computes the hash for that field.
-        //    Note that this is not available in the db.
-        // 7. Compare old hash to new hash, return the facts that didn't match.
-    }
-
-    // Assumes new facts are already in
-    // Return invalidated facts
-    public static Task<IEnumerable<FactId>> InvalidateFacts(
-        TaskExecutionContext context,
-        FactDb db)
-    {
-        // 1. Get dependencies of updated facts
-        var newFacts = db.GetNewFacts();
-        foreach (var newFact in newFacts)
-        {
-        }
-
-
-    }
+    public IEnumerable<FactId> Ids { get; } = null!;
+    public IEnumerable<Type> Types { get; } = null!;
+    public IEnumerable<FactId> IdsByType(Type type) => throw new NotImplementedException();
 }

@@ -139,7 +139,7 @@ public sealed class ClassifiedPageStudentAssignmentService(
 
     private void AssignPagesInSingleStudentGroup(
         IReadOnlyList<ClassifiedPageInfo> pages,
-        LocalThesisId thesisId,
+        ThesisId thesisId,
         ThesisDocumentAssignments assignments,
         LocalStudent student,
         LocalStudentId studentId)
@@ -248,7 +248,7 @@ public sealed class ClassifiedPageStudentAssignmentService(
 
     private void AssignPageToThesis(
         ClassifiedPageInfo page,
-        LocalThesisId thesisId,
+        ThesisId thesisId,
         ThesisDocumentAssignments assignments,
         LocalStudent student,
         LocalStudentId studentId)
@@ -340,7 +340,7 @@ public sealed class ClassifiedPageStudentAssignmentService(
     private static bool TryGetSingleThesisForStudent(
         LocalThesisCollection theses,
         LocalStudentId studentId,
-        out LocalThesisId thesisId,
+        out ThesisId thesisId,
         out string reason)
     {
         var thesisIds = theses.FindByStudent(studentId);
@@ -351,7 +351,7 @@ public sealed class ClassifiedPageStudentAssignmentService(
             return true;
         }
 
-        thesisId = LocalThesisId.Null;
+        thesisId = ThesisId.Null;
         reason = thesisIds.Count == 0
             ? "matched student has no thesis"
             : $"matched student has {thesisIds.Count} theses";

@@ -74,7 +74,13 @@ public sealed class FactDbModel
 {
     public IFactDependencyHasher<T> GetHasher<T>() => throw new NotImplementedException();
     public IEnumerable<FactId> GetNewFacts() => throw new NotImplementedException();
-    public SelectionDefinitionCollection GetProvidedSelections<T>() => throw new NotImplementedException();
+    public SelectionDefinitionCollection GetProvidedSelections(IEnumerable<Type> types) 
+        => throw new NotImplementedException();
+    public ISelectorDefinition GetSelector(SelectionDefinition selection) => throw new NotImplementedException();
+}
+
+public interface ISelectorDefinition
+{
 }
 
 public sealed class SelectionDefinitionCollection : IReadOnlyList<SelectionDefinition>
@@ -87,13 +93,62 @@ public sealed class SelectionDefinitionCollection : IReadOnlyList<SelectionDefin
 
 public sealed class SelectionDefinition
 {
-    public DependentTypeCollection GetDependentTypes()
+    public IEnumerable<Type> ProviderTypes => throw new NotImplementedException();
+    public SelectionConsumerTypeCollection ConsumerTypes => throw new NotImplementedException();
+
+    internal Lookup CreateLookup()
     {
         throw new NotImplementedException();
     }
 }
 
-public sealed class DependentTypeCollection
+public sealed class Lookup
 {
+}
+
+public sealed class SelectionProviderTypes : IReadOnlyList<SelectionProviderType>
+{
+    public SelectionProviderType this[int index] => throw new NotImplementedException();
+
+    public int Count => throw new NotImplementedException();
+
+    public IEnumerator<SelectionProviderType> GetEnumerator()
+    {
+        throw new NotImplementedException();
+    }
+
+    IEnumerator IEnumerable.GetEnumerator()
+    {
+        return GetEnumerator();
+    }
+}
+
+public sealed class SelectionConsumerTypeCollection : IReadOnlyList<SelectionConsumerType>
+{
+    public SelectionConsumerType this[int index] => throw new NotImplementedException();
+
+    public int Count => throw new NotImplementedException();
+
+    public IEnumerator<SelectionConsumerType> GetEnumerator()
+    {
+        throw new NotImplementedException();
+    }
+
+    IEnumerator IEnumerable.GetEnumerator()
+    {
+        return GetEnumerator();
+    }
+}
+
+public sealed class SelectionProviderType
+{
+}
+
+public sealed class SelectionConsumerType
+{
+    internal ISelectorDefinition GetKeySelector(SelectionDefinition selection)
+    {
+        throw new NotImplementedException();
+    }
 }
 

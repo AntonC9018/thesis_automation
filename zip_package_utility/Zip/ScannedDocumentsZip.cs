@@ -16,7 +16,7 @@ public enum ScannedThesisImageType
 public sealed class ScannedThesisDocumentsPackage
 {
     public required PackageId PackageId { get; init; }
-    public required LocalThesisId ThesisId { get; init; }
+    public required ThesisId ThesisId { get; init; }
     public required DocumentId OriginalThesisPdfId { get; init; }
     public required TitlePages OriginalTitlePages { get; init; }
     public required OneForEachEnumMemberArray<ScannedThesisImageType, List<ClassifiedPageInfo>> Buckets { get; init; }

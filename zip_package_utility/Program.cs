@@ -100,7 +100,7 @@ sealed class CliApp
         // 4. Only consider last matching.
 
         // TODO: Get as argument maybe.
-        LocalThesisId[] forceChangeThesisIds = [];
+        ThesisId[] forceChangeThesisIds = [];
         UnassignThesesFromDocuments(forceChangeThesisIds);
 
 

@@ -20,10 +20,10 @@ public readonly record struct LocalStudentId(int Value)
 
 public readonly record struct LocalTeacherId(int Value);
 
-public readonly record struct LocalThesisId(int Value)
+public readonly record struct ThesisId(int Value)
 {
     public bool HasValue => Value >= 0;
-    public static LocalThesisId Null => new(-1);
+    public static ThesisId Null => new(-1);
 }
 
 public readonly record struct PackageId(int Value);
@@ -175,23 +175,23 @@ public sealed class LocalTeacherCollection
     }
 }
 
-public readonly struct StudentTheses(List<LocalThesisId>? _values)
+public readonly struct StudentTheses(List<ThesisId>? _values)
 {
     public bool IsSingle => _values?.Count == 1;
-    public LocalThesisId GetSingle() => 
+    public ThesisId GetSingle() => 
         _values?.Single() ?? throw new InvalidOperationException("More than 1");
     public int Count => _values?.Count ?? 0;
-    public LocalThesisId[] ToArray() => _values?.ToArray() ?? [];
+    public ThesisId[] ToArray() => _values?.ToArray() ?? [];
 }
 
 public sealed class LocalThesisCollection
 {
     private readonly List<LocalThesis> _theses = new();
-    private readonly Dictionary<LocalStudentId, List<LocalThesisId>> _thesesByStudent = new();
+    private readonly Dictionary<LocalStudentId, List<ThesisId>> _thesesByStudent = new();
 
     public int Count => _theses.Count;
 
-    public LocalThesis this[LocalThesisId id]
+    public LocalThesis this[ThesisId id]
     {
         get
         {
@@ -201,9 +201,9 @@ public sealed class LocalThesisCollection
         }
     }
 
-    public LocalThesisId Add(LocalThesis thesis)
+    public ThesisId Add(LocalThesis thesis)
     {
-        var id = new LocalThesisId(_theses.Count);
+        var id = new ThesisId(_theses.Count);
         _theses.Add(thesis);
         if (!_thesesByStudent.TryGetValue(thesis.StudentId, out var thesisIds))
         {
@@ -214,7 +214,7 @@ public sealed class LocalThesisCollection
         return id;
     }
 
-    public IEnumerable<LocalThesisId> Ids
+    public IEnumerable<ThesisId> Ids
     {
         get
         {
@@ -310,19 +310,19 @@ public readonly record struct ThesisPdfInfo(
 
 public sealed class ThesisDocumentAssignments
 {
-    private readonly Dictionary<LocalThesisId, ThesisPdfInfo> _originalThesisPdfByThesis = new();
-    private readonly Dictionary<LocalThesisId, List<ClassifiedPageInfo>> _scannedPagesByThesis = new();
-    private readonly HashSet<LocalThesisId> _assignedThesisIds = new();
+    private readonly Dictionary<ThesisId, ThesisPdfInfo> _originalThesisPdfByThesis = new();
+    private readonly Dictionary<ThesisId, List<ClassifiedPageInfo>> _scannedPagesByThesis = new();
+    private readonly HashSet<ThesisId> _assignedThesisIds = new();
 
     public bool TryGetOriginalThesisPdf(
-        LocalThesisId thesisId,
+        ThesisId thesisId,
         out ThesisPdfInfo info)
     {
         return _originalThesisPdfByThesis.TryGetValue(thesisId, out info);
     }
 
     public void AssignOriginalThesisPdf(
-        LocalThesisId thesisId,
+        ThesisId thesisId,
         ThesisPdfInfo info)
     {
         if (_originalThesisPdfByThesis.TryGetValue(thesisId, out var existing))
@@ -334,7 +334,7 @@ public sealed class ThesisDocumentAssignments
     }
 
     public void AssignScannedPage(
-        LocalThesisId thesisId,
+        ThesisId thesisId,
         ClassifiedPageInfo page)
     {
         if (!_scannedPagesByThesis.TryGetValue(thesisId, out var pages))
@@ -347,14 +347,14 @@ public sealed class ThesisDocumentAssignments
         pages.Add(page);
     }
 
-    public IReadOnlyList<ClassifiedPageInfo> GetScannedPages(LocalThesisId thesisId)
+    public IReadOnlyList<ClassifiedPageInfo> GetScannedPages(ThesisId thesisId)
     {
         return _scannedPagesByThesis.TryGetValue(thesisId, out var pages)
             ? pages
             : [];
     }
 
-    public IEnumerable<LocalThesisId> GetAssignedThesisIds()
+    public IEnumerable<ThesisId> GetAssignedThesisIds()
     {
         return _assignedThesisIds.OrderBy(x => x.Value);
     }

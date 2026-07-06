@@ -7,18 +7,18 @@ public readonly record struct ScannedThesisImageData(
 
 public sealed class DocumentThesisLookup
 {
-    private readonly Dictionary<DocumentId, LocalThesisId> _thesisByDocument = new();
+    private readonly Dictionary<DocumentId, ThesisId> _thesisByDocument = new();
 
     public void Set(
         DocumentId documentId,
-        LocalThesisId thesisId)
+        ThesisId thesisId)
     {
         _thesisByDocument[documentId] = thesisId;
     }
 
     public bool TryGet(
         DocumentId documentId,
-        out LocalThesisId thesisId)
+        out ThesisId thesisId)
     {
         return _thesisByDocument.TryGetValue(documentId, out thesisId);
     }
@@ -26,18 +26,18 @@ public sealed class DocumentThesisLookup
 
 public sealed class PackageThesisLookup
 {
-    private readonly Dictionary<DocumentId, LocalThesisId> _thesisByPackage = new();
+    private readonly Dictionary<DocumentId, ThesisId> _thesisByPackage = new();
 
     public void Set(
         DocumentId packageId,
-        LocalThesisId thesisId)
+        ThesisId thesisId)
     {
         _thesisByPackage[packageId] = thesisId;
     }
 
     public bool TryGet(
         DocumentId packageId,
-        out LocalThesisId thesisId)
+        out ThesisId thesisId)
     {
         return _thesisByPackage.TryGetValue(packageId, out thesisId);
     }
