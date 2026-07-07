@@ -1,5 +1,24 @@
-bin
-obj
-*.pdf
+bin/
+obj/
 test.json
-/output
+/output/
+
+# Local generated/output files.
+zip_package_utility/output/
+zip_package_utility/zip-output/
+
+# Confidential local input/template data. Fake replacements still need to be
+# generated before these paths can be used in tests.
+ThesisReview/data/**
+zip_package_utility/data/**
+
+# Keep real document fixtures out of git by default.
+*.pdf
+*.docx
+*.xlsx
+*.zip
+*.png
+*.jpg
+*.jpeg
+*.tif
+*.tiff
