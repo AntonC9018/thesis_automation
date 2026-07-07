@@ -26,7 +26,7 @@ public sealed class GetDependentFactsQueryBuilder
         throw new NotImplementedException();
     }
 
-    public IQuerySelectionBuilder AddSelection(SelectionDefinition selection)
+    public IQuerySelectionBuilder AddSelection(ISelection selection)
     {
         throw new NotImplementedException();
     }
@@ -53,23 +53,21 @@ public sealed class QueryModel
     public async Task<InvalidatedFactCollection> Run() => throw new NotImplementedException();
 }
 
-public interface IDependencyFieldSet
-{
-    public bool IsAlways { get; }
-    bool IsAllFields { get; }
-    // Might not have this if the check function itself is 
-    IEnumerable<IFieldModel> Fields { get; }
-}
+public readonly record struct ResolvedFact(
+    ISelectionKeyDefinition KeyDefinition,
+    ISelectionProviderDefinition ProviderDefinition,
+    // SelectionKeyValue Key,
+    OptionalFactId NewFactId);
 
-public interface IFieldModel
-{
-    string Path { get; }
-    // string DbName { get; }
-}
+public readonly record struct SelectionBindingChange(
+    ISelectionBindingDefinition Binding,
 
-public interface INewSelectionProviderResolver
+
+
+    
+public interface INewSelectionBinding
 {
-    ISelectionBindingDefinition Definition { get; }
+    public ISelectionBindingDefinition Definition { get; }
     public (OptionalFactId New, OptionalFactId Existing) GetProviders(FactId consumer);
 }
 
@@ -123,7 +121,7 @@ public static class Functionality
 
         foreach (var selection in selections)
         {
-            var consumerFields = selection.ConsumerFields;
+            var consumerFields = selection.Bindings;
             if (consumerFields.IsEmpty)
             {
                 continue;
@@ -253,7 +251,7 @@ public static class Functionality
 
     private static bool IsSelectionEqual(
         FactDb db,
-        IDependencyFieldSet fieldSelector,
+        IInvalidationPolicy fieldSelector,
         (OptionalFactId New, OptionalFactId Existing) providers)
     {
         if (providers.New.HasValue != providers.Existing.HasValue)
@@ -263,11 +261,11 @@ public static class Functionality
         var new_ = db.Get(providers.New.Id);
         var old_ = db.Get(providers.Existing.Id);
         
-        if (fieldSelector.IsAlways)
+        if (fieldSelector.IsAlwaysInvalidated)
         {
             return false;
         }
-        if (fieldSelector.IsAllFields)
+        if (fieldSelector.IsInvalidatedOnAnyFieldChange)
         {
             if (new_.CommonData.FullContentHash != old_.CommonData.FullContentHash)
             {

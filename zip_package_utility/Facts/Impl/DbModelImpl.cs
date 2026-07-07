@@ -10,53 +10,95 @@ public sealed class FactDbModel
         => throw new NotImplementedException();
 }
 
-public interface ISelectorDefinition
+public sealed class SelectionDefinitionCollection : IReadOnlyList<ISelection>
 {
-}
-
-public sealed class SelectionDefinitionCollection : IReadOnlyList<SelectionDefinition>
-{
-    public SelectionDefinition this[int index] => throw new NotImplementedException();
+    public ISelection this[int index] => throw new NotImplementedException();
     public int Count => throw new NotImplementedException();
-    public IEnumerator<SelectionDefinition> GetEnumerator() => throw new NotImplementedException();
+    public IEnumerator<ISelection> GetEnumerator() => throw new NotImplementedException();
     IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
 }
 
-public sealed class SelectionDefinition
-{
-    public SelectionProviderTypeCollection ProviderTypes => throw new NotImplementedException();
-    public SelectionConsumerTypeCollection ConsumerTypes => throw new NotImplementedException();
-    public SelectionConsumerFieldCollection ConsumerFields => throw new NotImplementedException();
+// Mental model:
+// "selection" means allows the use of a selection key to have a fact binding occur at runtime;
+// "selection key" is any comparable value by which it searches the current value;
+// "binding" means a consumer fact id field receiving the current value of a selection slot;
+// "selection slot" has a fact id, provided by one or more selection provider, which can be bound to selection fields;
+// "selection field" is a fact id field on a consumer, which would receive the fact id of a selection slot;
+// "provider" means slot + fact type whose latest version's id can be bound to a selection slot;
+// "consumer" means selection field + fact type;
+// "definition" in this context means that it's not bound to a particular fact, but to a fact type.
+//
+// Definititions:
+// - selection (describes who provides, who consumes, which fields consume)
+// - binding (describes a single provider-consumer pair) 
+// - selection slot (lists the providers of this slot)
+// - selection field (part of consumer)
+// - consumer, provider
+// - selection key (the type)
+//
+// Existing at runtime:
+// - selection key (the value)
+// - binding
+public readonly record struct SelectionId(string Value);
 
-    internal Lookup CreateLookup()
-    {
-        throw new NotImplementedException();
-    }
+public interface ISelection
+{
+    public SelectionId Id { get; }
+    public ISelectionKeyDefinition Key { get; }
+    // public SelectionProviderTypeDefinitionCollection ProviderTypes => throw new NotImplementedException();
+    // public SelectionConsumerTypeCollection ConsumerTypes => throw new NotImplementedException();
+    public SelectionBindingDefinitionCollection Bindings => throw new NotImplementedException();
+    // public SelectionSlotDefinitionCollection Slots => throw new NotImplementedException();
 }
+
+public readonly record struct SelectionBindingId(int Value);
 
 public interface ISelectionBindingDefinition
 {
-    public SelectionDefinition SelectionDefinition { get; }
+    public SelectionBindingId Id { get; }
     public ISelectionConsumerDefinition Consumer { get; }
     public ISelectionProviderDefinition Provider { get; }
 }
 
-public interface ISelectionProviderDefinition
+// providers grouped by provided slot
+public readonly record struct SelectionSlotId(int Value);
+
+public interface ISelectionSlotDefinition
 {
-    public SelectionProviderType Type { get; }
-    public ISelectionKeySelector KeySelector { get; }
+    public SelectionSlotId Id { get; }
+    public ISelectionKeyDefinition Key { get; }
+    public IEnumerable<ISelectionProviderDefinition> Providers { get; }
+    // public IEnumerable<ISelectionBindingDefinition> Bindings { get; }
 }
-public interface ISelectionConsumerDefinition
+public interface IBindingSide
 {
-    public SelectionConsumerType Type { get; }
     public ISelectionKeySelector KeySelector { get; }
-    public IDependencyFieldSet DependencyFields { get; }
+    // public ISelectionKeyDefinition Key { get; }
+}
+public interface ISelectionProviderDefinition : IBindingSide
+{
+    public SelectionProviderType ProviderType { get; }
+    // public ISelectionKeySelector KeySelector { get; }
+}
+public interface ISelectionConsumerDefinition : IBindingSide
+{
+    public SelectionConsumerType ConsumerType { get; }
+    // public ISelectionKeySelector KeySelector { get; }
+    public IInvalidationPolicy InvalidationPolicy { get; }
     public IFactSelectionField FactField { get; }
+}
+
+public interface ISelectionKeyDefinition
+{
+    public Type KeyType { get; }
+    // Cached constructor info maybe, idk
+    // public TKey Create(SelectionKeySelector<T, TKey> selector
 }
 
 public interface ISelectionKeySelector
 {
     public FieldCollection Fields { get; }
+    public ISelectionKeyDefinition KeyType { get; }
     // public TKey Get(FactAccessor<TFact> fact);
 }
 
@@ -75,11 +117,7 @@ public interface IFactSelectionField
     public Type ProviderType { get; }
 }
 
-public sealed class Lookup
-{
-}
-
-public sealed class SelectionProviderTypeCollection : IReadOnlyList<SelectionProviderType>
+public sealed class SelectionProviderTypeDefinitionCollection : IReadOnlyList<SelectionProviderType>
 {
     public SelectionProviderType this[int index] => throw new NotImplementedException();
     public int Count => throw new NotImplementedException();
@@ -87,7 +125,15 @@ public sealed class SelectionProviderTypeCollection : IReadOnlyList<SelectionPro
     IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
 }
 
-public sealed class SelectionConsumerFieldCollection : IReadOnlyList<ISelectionBindingDefinition>
+public sealed class SelectionSlotDefinitionCollection : IReadOnlyList<ISelectionSlotDefinition>
+{
+    public ISelectionSlotDefinition this[int index] => throw new NotImplementedException();
+    public int Count => throw new NotImplementedException();
+    public IEnumerator<ISelectionSlotDefinition> GetEnumerator() => throw new NotImplementedException();
+    IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
+}
+
+public sealed class SelectionBindingDefinitionCollection : IReadOnlyList<ISelectionBindingDefinition>
 {
     public ISelectionBindingDefinition this[int index] => throw new NotImplementedException();
     public int Count => throw new NotImplementedException();
@@ -95,13 +141,17 @@ public sealed class SelectionConsumerFieldCollection : IReadOnlyList<ISelectionB
     IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
 }
 
+public readonly record struct FactTypeId(int Value);
+
 public sealed class SelectionProviderType
 {
+    public FactTypeId Id  => throw new NotImplementedException();
     public Type ClrType => throw new NotImplementedException();
 }
 
 public sealed class SelectionConsumerType
 {
+    public FactTypeId Id  => throw new NotImplementedException();
     public Type ClrType => throw new NotImplementedException();
 }
 
@@ -111,5 +161,19 @@ public sealed class SelectionConsumerTypeCollection : IReadOnlyList<SelectionCon
     public int Count => throw new NotImplementedException();
     public IEnumerator<SelectionConsumerType> GetEnumerator() => throw new NotImplementedException();
     IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
+}
+
+public interface IInvalidationPolicy
+{
+    public bool IsAlwaysInvalidated { get; }
+    public bool IsInvalidatedOnAnyFieldChange { get; }
+    // Might not have this if the check function itself is 
+    public IEnumerable<IFieldModel> Fields { get; }
+}
+
+public interface IFieldModel
+{
+    string Path { get; }
+    // string DbName { get; }
 }
 
