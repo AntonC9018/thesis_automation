@@ -1,12 +1,16 @@
 using System.Collections;
 using System.Diagnostics;
+using FactDatabase.Usage;
 
 namespace FactDatabase;
 
-public readonly record struct Hash(string Value)
+public readonly record struct Hash(string? Value)
 {
     // Stub, should use SHA---
     public Hash(HashCode hashCode) : this("") => throw new NotImplementedException();
+    public Hash(Stream stream) : this("") => throw new NotImplementedException();
+    public static Hash Empty => new((string?) null);
+    public static Hash GetFullFactHash<T>(T fact) => throw new NotImplementedException();
 }
 
 public readonly record struct RunId(int Id);
@@ -32,8 +36,12 @@ public readonly record struct ProvenanceRuleVersion(string Value)
     }
 }
 
+// Should be expliclitly in a registry so there are no conflicts.
+// Should be stored in DB and validated.
+public readonly record struct RuleName(string Value);
+
 public sealed record class AutomaticCreation(
-    string RuleName,
+    RuleName RuleName,
     ProvenanceRuleVersion RuleVersion)
 {
 }
@@ -100,11 +108,11 @@ public readonly ref struct FactRef<T>
 
 public sealed class CommonFactData
 {
-    public DateTimeOffset CreatedAt { get; init; }
-    public Creation Creation { get; init; }
-    public RunId RunId { get; init; }
-    public Hash InputDependenciesHash { get; init; }
-    public Hash FullContentHash { get; init; }
+    public required DateTimeOffset CreatedAt { get; init; }
+    public required Creation Creation { get; init; }
+    public required RunId RunId { get; init; }
+    public Hash InputDependenciesHash { get; init; } = Hash.Empty;
+    public Hash FullContentHash { get; init; } = Hash.Empty;
 }
 
 
@@ -155,7 +163,7 @@ public sealed class FactDb
     public Type GetTypeOfId(FactId id) => throw new NotImplementedException();
     public NewFactsReadCollection GetNewFacts() => throw new NotImplementedException();
     public LoadedFactsCollection GetLoadedFacts() => throw new NotImplementedException();
-
+    public void Add<T>(Fact<T> fact) => throw new NotImplementedException();
     public FactDbModel Model => throw new NotImplementedException();
 }
 

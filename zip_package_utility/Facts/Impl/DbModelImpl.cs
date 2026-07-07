@@ -182,6 +182,6 @@ public enum FactRelevancyStatus
     Current,
     Suspended,
     Stale,
-    Retired,
+    Retired, // applied to e.g. the rows
     Invalid,
 }

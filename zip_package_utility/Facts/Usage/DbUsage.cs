@@ -23,7 +23,7 @@ public sealed class InputDocumentFact()
     public required Hash Version { get; init; }
     // Self is marked as stale on a reimport anyway so we never need to consider this.
     // UpdatedAt will be rerun from code and self will be recreated.
-    public required OptionalFactId Source { get; init; } = OptionalFactId.Null;
+    public OptionalFactId Source { get; init; } = OptionalFactId.Null;
 }
 
 public sealed class PdfSplitExecutionFact

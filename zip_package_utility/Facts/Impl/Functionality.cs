@@ -143,8 +143,13 @@ public static class Functionality
         // 
         // SELECT TOP(consumer.id) FROM $consumer as consumer
         // -- Only invalidate the current facts? Is that correct?
-        // GROUP BY $consumer_provider_selector(consumer)
-        // ORDER BY DESCENDING consumer.created_at
+        // -- GROUP BY $consumer_provider_selector(consumer)
+        // -- ORDER BY DESCENDING consumer.created_at
+        // INNER JOIN (
+        //    SOMEHOW_SELECT_LATEST_RELEVANCY_ENTRIES ...)
+        //    AS consumer_relevancy
+        // ON consumer_relevancy.fact_id = consumer.id
+        // WHERE consumer_relevancy == CURRENT
         // --
         // LEFT JOIN $provider AS previous_provider 
         // ON previous_provider.id = consumer.provider_id 
