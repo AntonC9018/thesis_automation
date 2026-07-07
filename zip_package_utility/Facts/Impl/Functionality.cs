@@ -60,10 +60,7 @@ public readonly record struct ResolvedFact(
     OptionalFactId NewFactId);
 
 public readonly record struct SelectionBindingChange(
-    ISelectionBindingDefinition Binding,
-
-
-
+    ISelectionBindingDefinition Binding);
     
 public interface INewSelectionBinding
 {
@@ -286,3 +283,4 @@ public static class Functionality
         throw new NotImplementedException();
     }
 }
+

@@ -177,3 +177,11 @@ public interface IFieldModel
     // string DbName { get; }
 }
 
+public enum FactRelevancyStatus
+{
+    Current,
+    Suspended,
+    Stale,
+    Retired,
+    Invalid,
+}
