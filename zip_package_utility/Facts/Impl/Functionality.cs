@@ -1,4 +1,5 @@
 using System.Collections;
+using ScheduleLib.Helper;
 using ScheduleLib.Helper.Helper;
 
 namespace FactDatabase;
@@ -54,7 +55,7 @@ public sealed class QueryModel
 }
 
 public readonly record struct ResolvedFact(
-    ISelectionKeyDefinition KeyDefinition,
+    IKeyDefinition KeyDefinition,
     ISelectionProviderDefinition ProviderDefinition,
     // SelectionKeyValue Key,
     OptionalFactId NewFactId);
@@ -68,15 +69,10 @@ public interface INewSelectionBinding
     public (OptionalFactId New, OptionalFactId Existing) GetProviders(FactId consumer);
 }
 
-public interface ICurrentFactIdFieldSelectionHelper
-{
-
-}
-
 public sealed class InvalidatedFactCollection : IEnumerable<FactId>
 {
-    public IEnumerable<ICurrentFactIdFieldSelectionHelper> Selections => throw new NotImplementedException();
-    public IEnumerable<FactId> ForSelection(ICurrentFactIdFieldSelectionHelper selection) => throw new NotImplementedException();
+    public IEnumerable<INewSelectionBinding> Selections => throw new NotImplementedException();
+    public IEnumerable<FactId> ForSelection(INewSelectionBinding selection) => throw new NotImplementedException();
     public IEnumerator<FactId> GetEnumerator() => throw new NotImplementedException();
     IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
     public IEnumerable<FactId> NotIn(IEnumerable<FactId> x) => throw new NotImplementedException();
@@ -97,6 +93,11 @@ public sealed class QuerySelectionBuilder<TFact, TKey>(FactDb _db) : IQuerySelec
 
 public interface IFactLoader
 {
+    public Task Load(
+        TaskExecutionContext context,
+        FactDb db,
+        Type factType,
+        EnumBitArray<FactCurrentness> currentness);
     public Task Load(
         TaskExecutionContext context,
         FactDb db,
@@ -260,8 +261,8 @@ public static class Functionality
         {
             return false;
         }
-        var new_ = db.Get(providers.New.Id);
-        var old_ = db.Get(providers.Existing.Id);
+        var new_ = db.Get(providers.New.Value);
+        var old_ = db.Get(providers.Existing.Value);
         
         if (fieldSelector.IsAlwaysInvalidated)
         {

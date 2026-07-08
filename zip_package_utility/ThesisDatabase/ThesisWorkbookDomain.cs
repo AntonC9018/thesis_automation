@@ -12,10 +12,10 @@ public sealed class ThesisWorkbookSettings
     public string Path { get; set; } = "data/theses.xlsx";
 }
 
-public readonly record struct LocalStudentId(int Value)
+public readonly record struct StudentId(int Value)
 {
     public bool HasValue => Value >= 0;
-    public static LocalStudentId Null => new(-1);
+    public static StudentId Null => new(-1);
 }
 
 public readonly record struct LocalTeacherId(int Value);
@@ -64,12 +64,12 @@ public sealed class LocalTeacher(Name name)
 }
 
 public sealed class LocalThesis(
-    LocalStudentId studentId,
+    StudentId studentId,
     LocalTeacherId teacherId,
     string groupName,
     OneForEachEnumMemberArray<ThesisNameLanguage, string?> thesisNames)
 {
-    public LocalStudentId StudentId { get; } = studentId;
+    public StudentId StudentId { get; } = studentId;
     public LocalTeacherId TeacherId { get; } = teacherId;
     public string GroupName { get; } = groupName;
     public OneForEachEnumMemberArray<ThesisNameLanguage, string?> ThesisNames { get; } = thesisNames;
@@ -102,11 +102,11 @@ public sealed class ThesisWorkbookDomain
 public sealed class LocalStudentCollection
 {
     private readonly List<LocalStudent> _students = new();
-    private readonly Dictionary<NameKey, LocalStudentId> _studentByName = new();
+    private readonly Dictionary<NameKey, StudentId> _studentByName = new();
 
     public int Count => _students.Count;
 
-    public LocalStudent this[LocalStudentId id]
+    public LocalStudent this[StudentId id]
     {
         get
         {
@@ -116,7 +116,7 @@ public sealed class LocalStudentCollection
         }
     }
 
-    public LocalStudentId GetOrAdd(Name name)
+    public StudentId GetOrAdd(Name name)
     {
         var key = NameKey.Create(name);
         if (_studentByName.TryGetValue(key, out var existingId))
@@ -124,13 +124,13 @@ public sealed class LocalStudentCollection
             return existingId;
         }
 
-        var id = new LocalStudentId(_students.Count);
+        var id = new StudentId(_students.Count);
         _students.Add(new(name));
         _studentByName.Add(key, id);
         return id;
     }
 
-    public IEnumerable<LocalStudentId> Ids
+    public IEnumerable<StudentId> Ids
     {
         get
         {
@@ -187,7 +187,7 @@ public readonly struct StudentTheses(List<ThesisId>? _values)
 public sealed class LocalThesisCollection
 {
     private readonly List<LocalThesis> _theses = new();
-    private readonly Dictionary<LocalStudentId, List<ThesisId>> _thesesByStudent = new();
+    private readonly Dictionary<StudentId, List<ThesisId>> _thesesByStudent = new();
 
     public int Count => _theses.Count;
 
@@ -225,7 +225,7 @@ public sealed class LocalThesisCollection
         }
     }
 
-    public StudentTheses FindByStudent(LocalStudentId studentId)
+    public StudentTheses FindByStudent(StudentId studentId)
     {
         return new(_thesesByStudent.TryGetValue(studentId, out var thesisIds)
             ? thesisIds

@@ -20,12 +20,6 @@ public record struct Run
     public DateTimeOffset EndedAt { get; set; }
 }
 
-public union Creation(
-    AutomaticCreation,
-    ManualCreation)
-{
-}
-
 public readonly record struct ProvenanceRuleVersion(string Value)
     : IComparable<ProvenanceRuleVersion>
 {
@@ -40,15 +34,17 @@ public readonly record struct ProvenanceRuleVersion(string Value)
 // Should be stored in DB and validated.
 public readonly record struct RuleName(string Value);
 
-public sealed record class AutomaticCreation(
+public readonly record struct Creation(
     RuleName RuleName,
-    ProvenanceRuleVersion RuleVersion)
+    ProvenanceRuleVersion RuleVersion,
+    CreationMode Mode)
 {
 }
 
-public sealed record class ManualCreation()
+public enum CreationMode
 {
-    public static readonly ManualCreation Instance = new();
+    Procedural,
+    Manual,
 }
 
 public readonly record struct FactId(int Id)
@@ -56,26 +52,26 @@ public readonly record struct FactId(int Id)
     public static implicit operator OptionalFactId(FactId self) => new(self);
 }
 
-public readonly record struct OptionalFactId(FactId Id)
+public readonly record struct OptionalFactId(FactId Value)
 {
-    public bool HasValue => Id.Id >= 0;
+    public bool HasValue => Value.Id >= 0;
     public static OptionalFactId Null => new(new(-1));
     public static OptionalFactId<T> CreateNull<T>() => OptionalFactId<T>.Null;
 }
 
 public readonly record struct FactId<TPayloadType>(FactId Id)
 {
-    public static implicit operator OptionalFactId<TPayloadType>(FactId<TPayloadType> self) => new(self.Id);
+    public static implicit operator OptionalFactId<TPayloadType>(FactId<TPayloadType> self) => new(new(self.Id));
     public static implicit operator FactId(FactId<TPayloadType> self) => self.Id;
     public static implicit operator OptionalFactId(FactId<TPayloadType> self) => new(self.Id);
 }
 
-public readonly record struct OptionalFactId<T>(FactId Id)
+public readonly record struct OptionalFactId<T>(FactId<T> Value)
 {
-    public bool HasValue => Id.Id >= 0;
-    public static OptionalFactId<T> Null => new(new(-1));
+    public bool HasValue => Value.Id.Id >= 0;
+    public static OptionalFactId<T> Null => new(new(new(-1)));
 
-    public static implicit operator OptionalFactId(OptionalFactId<T> self) => new(self.Id);
+    public static implicit operator OptionalFactId(OptionalFactId<T> self) => new(self.Value);
 }
 
 public readonly record struct Fact<T>
@@ -113,6 +109,9 @@ public sealed class CommonFactData
     public required RunId RunId { get; init; }
     public Hash InputDependenciesHash { get; init; } = Hash.Empty;
     public Hash FullContentHash { get; init; } = Hash.Empty;
+
+    // NOTE: Stored in another table, won't be modified from client (I think)
+    public FactCurrentness Currentness { get; internal set; }
 }
 
 
@@ -163,13 +162,66 @@ public sealed class FactDb
     public Type GetTypeOfId(FactId id) => throw new NotImplementedException();
     public NewFactsReadCollection GetNewFacts() => throw new NotImplementedException();
     public LoadedFactsCollection GetLoadedFacts() => throw new NotImplementedException();
+    public LoadedFactsCollection<T> GetLoadedFacts<T>() => throw new NotImplementedException();
     public void Add<T>(Fact<T> fact) => throw new NotImplementedException();
     public FactDbModel Model => throw new NotImplementedException();
+    public FactLookup Lookup => throw new NotImplementedException();
+}
+
+public sealed class FactLookup(FactDb _factDb)
+{
+    public NaturalKeyLookup<TKey> ByNaturalKey<TKey>()
+    {
+        return new(_factDb);
+    }
+}
+
+public sealed class NaturalKeyLookup<TKey>(FactDb _factDb)
+{
+    public NaturalKeyLookup<TKey, TFact> ForFactType<TFact>()
+        where TFact : INaturalKey<TKey>
+    {
+        var factType = _factDb.Model.FactTypes.First(f => f.ClrType == typeof(TFact));
+        if (factType.NaturalKey.KeyType.ClrType != typeof(TKey))
+        {
+            throw new InvalidOperationException();
+        }
+        return new(
+            _factDb,
+            factType);
+    }
+}
+
+public sealed class NaturalKeyLookup<TKey, TFact>(
+    FactDb _factDb,
+    FactTypeInfo _factTypeInfo)
+{
+    public OptionalFactId<TFact> Get(TKey key, FactCurrentness currentness)
+    {
+        _ = _factDb;
+        _ = _factTypeInfo;
+        _ = key;
+        _ = currentness;
+        throw new NotFiniteNumberException();
+    }
+    public OptionalFactId<TFact> Get(TKey key)
+    {
+        _ = _factDb;
+        _ = _factTypeInfo;
+        _ = key;
+        throw new NotFiniteNumberException();
+    }
 }
 
 public sealed class LoadedFactsCollection : IEnumerable<FactId>
 {
     public IEnumerator<FactId> GetEnumerator() => throw new NotImplementedException();
+    IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
+}
+
+public sealed class LoadedFactsCollection<T> : IEnumerable<FactAccessor<T>>
+{
+    public IEnumerator<FactAccessor<T>> GetEnumerator() => throw new NotImplementedException();
     IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
 }
 

@@ -4,9 +4,6 @@ using ThesisReview;
 
 namespace FactDatabase.Usage;
 
-public readonly record struct ScannedThesisDocumentKey(
-    ThesisId Thesis,
-    ScannedThesisImageType Type);
 
 public static class BuilderUsage
 {
@@ -57,8 +54,6 @@ public static class BuilderUsage
 
         var inputDocument = builder.Fact<InputDocumentFact>(f =>
         {
-            f.NaturalKey(x => x.DocumentId);
-
             f.ProvidesCurrentWithNaturalKey(scannedImage);
             f.ProvidesCurrentWithNaturalKey(thesisPdf);
         });

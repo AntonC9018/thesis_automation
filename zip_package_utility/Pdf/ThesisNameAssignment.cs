@@ -107,7 +107,7 @@ public sealed class ThesisToDocumentAssigner(
 
     public static readonly ExecutionEventKey<(
         double Score,
-        LocalStudentId StudentId,
+        StudentId StudentId,
         ThesisAssignment Assignment)> Key 
         = new("ThesisToDocumentAssignment");
 

@@ -429,7 +429,7 @@ public static class KnownExecutionEvents
 {
     public static ExecutionEventKey<DocumentId> ScannedPdfProcessed => new("ScannedPdfProcessed");
     public static ExecutionEventKey<(DocumentId Source, DocumentId Image)> ImageGenerated => new("ImageGenerated");
-    public static ExecutionEventKey<(LocalStudentId Source, DocumentId Image)> StudentMatched => new("StudentMatched");
+    public static ExecutionEventKey<(StudentId Source, DocumentId Image)> StudentMatched => new("StudentMatched");
     public static ExecutionEventKey<DocumentId> PackageCreated => new("PackageCreated");
     public static ExecutionEventKey<DocumentId> PackageSkipped => new("PackageSkipped");
     public static ExecutionEventKey<string> ParsedThesisWorkbook => new("ParsedThesisWorkbook");

@@ -5,9 +5,24 @@ namespace FactDatabase;
 
 public sealed class FactDbModel
 {
-    public IEnumerable<FactId> GetNewFacts() => throw new NotImplementedException();
     public SelectionDefinitionCollection GetProvidedSelections(IEnumerable<Type> types) 
         => throw new NotImplementedException();
+    public FactTypeInfoCollection FactTypes
+        => throw new NotImplementedException();
+}
+
+public interface FactTypeInfo
+{
+    public Type ClrType { get; }
+    public IKeySelector NaturalKey { get; }
+}
+
+public sealed class FactTypeInfoCollection : IReadOnlyList<FactTypeInfo>
+{
+    public FactTypeInfo this[int index] => throw new NotImplementedException();
+    public int Count => throw new NotImplementedException();
+    public IEnumerator<FactTypeInfo> GetEnumerator() => throw new NotImplementedException();
+    IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
 }
 
 public sealed class SelectionDefinitionCollection : IReadOnlyList<ISelection>
@@ -44,7 +59,7 @@ public readonly record struct SelectionId(string Value);
 public interface ISelection
 {
     public SelectionId Id { get; }
-    public ISelectionKeyDefinition Key { get; }
+    public IKeyDefinition Key { get; }
     // public SelectionProviderTypeDefinitionCollection ProviderTypes => throw new NotImplementedException();
     // public SelectionConsumerTypeCollection ConsumerTypes => throw new NotImplementedException();
     public SelectionBindingDefinitionCollection Bindings => throw new NotImplementedException();
@@ -66,13 +81,13 @@ public readonly record struct SelectionSlotId(int Value);
 public interface ISelectionSlotDefinition
 {
     public SelectionSlotId Id { get; }
-    public ISelectionKeyDefinition Key { get; }
+    public IKeyDefinition Key { get; }
     public IEnumerable<ISelectionProviderDefinition> Providers { get; }
     // public IEnumerable<ISelectionBindingDefinition> Bindings { get; }
 }
 public interface IBindingSide
 {
-    public ISelectionKeySelector KeySelector { get; }
+    public IKeySelector KeySelector { get; }
     // public ISelectionKeyDefinition Key { get; }
 }
 public interface ISelectionProviderDefinition : IBindingSide
@@ -88,17 +103,17 @@ public interface ISelectionConsumerDefinition : IBindingSide
     public IFactSelectionField FactField { get; }
 }
 
-public interface ISelectionKeyDefinition
+public interface IKeyDefinition
 {
-    public Type KeyType { get; }
+    public Type ClrType { get; }
     // Cached constructor info maybe, idk
     // public TKey Create(SelectionKeySelector<T, TKey> selector
 }
 
-public interface ISelectionKeySelector
+public interface IKeySelector
 {
     public FieldCollection Fields { get; }
-    public ISelectionKeyDefinition KeyType { get; }
+    public IKeyDefinition KeyType { get; }
     // public TKey Get(FactAccessor<TFact> fact);
 }
 
@@ -177,7 +192,7 @@ public interface IFieldModel
     // string DbName { get; }
 }
 
-public enum FactRelevancyStatus
+public enum FactCurrentness
 {
     Current,
     Suspended,

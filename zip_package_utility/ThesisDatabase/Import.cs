@@ -294,10 +294,11 @@ public sealed class DirtyDocumentService
 
 public sealed class DocumentImporter(
     BasePathsLoader _basePathsLoader,
-    DocumentLoader _documentLoader,
-    DirtyDocumentService _dirtyDocuments)
+    DocumentLoader _documentLoader)
 {
-    public async Task<SparseArray<DocumentType, ImportResult>> ImportAll(
+    // TODO: This is wrong, it includes Updated, but can't figure it out.
+    // Returns new documents
+    public async Task<SortedDocuments> ImportAll(
         TaskExecutionContext context,
         EnumBitArray<DocumentType> documentTypes)
     {
@@ -317,12 +318,6 @@ public sealed class DocumentImporter(
         }
 
         var importResult = context.ImportAllBasePaths(documentTypes);
-
-        var newDirtyDocuments = _dirtyDocuments.SetDirtyRecursively(
-            context,
-            importResult.NewOrUpdated);
-        // Going to be processing all dirty documents anyway.
-        _ = newDirtyDocuments;
 
         // Produce output.
         {
@@ -419,7 +414,7 @@ public static class DocumentImportHelper
             }
             else
             {
-                var types = EnumBitArrayBuilder.Create([documentType]);
+                var types = EnumBitArray.Create([documentType]);
                 if (!types.PossibleBasePathTags().Contains(basePathTag))
                 {
                     throw new ArgumentException(

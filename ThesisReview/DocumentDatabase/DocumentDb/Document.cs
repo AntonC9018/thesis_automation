@@ -265,5 +265,7 @@ public readonly record struct DocumentAccessor
             return Data.Data.DocumentType;
         }
     }
+
+    public bool CheckExists() => File.Exists(FullPath);
 }
 

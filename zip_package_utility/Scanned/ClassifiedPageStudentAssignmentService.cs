@@ -142,7 +142,7 @@ public sealed class ClassifiedPageStudentAssignmentService(
         ThesisId thesisId,
         ThesisDocumentAssignments assignments,
         LocalStudent student,
-        LocalStudentId studentId)
+        StudentId studentId)
     {
         foreach (var page in pages)
         {
@@ -161,7 +161,7 @@ public sealed class ClassifiedPageStudentAssignmentService(
         LocalThesisCollection theses,
         ThesisDocumentAssignments assignments)
     {
-        LocalStudentId? previousMatchedStudentId = null;
+        StudentId? previousMatchedStudentId = null;
         foreach (var pageMatch in pageMatches)
         {
             var page = pageMatch.Page;
@@ -231,8 +231,8 @@ public sealed class ClassifiedPageStudentAssignmentService(
 
     private static bool TryInferStudentFromPreviousMatchedPage(
         ClassifiedPageInfo page,
-        LocalStudentId? previousMatchedStudentId,
-        out LocalStudentId studentId)
+        StudentId? previousMatchedStudentId,
+        out StudentId studentId)
     {
         if (page.Classification.Type == ThesisDocumentType.Declaration
             && string.IsNullOrWhiteSpace(page.Classification.StudentName)
@@ -251,7 +251,7 @@ public sealed class ClassifiedPageStudentAssignmentService(
         ThesisId thesisId,
         ThesisDocumentAssignments assignments,
         LocalStudent student,
-        LocalStudentId studentId)
+        StudentId studentId)
     {
         _ = studentId;
         if (page.Classification.Type == ThesisDocumentType.None)
@@ -282,7 +282,7 @@ public sealed class ClassifiedPageStudentAssignmentService(
         IReadOnlyList<ClassifiedPageInfo> pages,
         StudentNameMatcher matcher)
     {
-        var scoreByStudent = new Dictionary<LocalStudentId, double>();
+        var scoreByStudent = new Dictionary<StudentId, double>();
         var reasons = new List<string>();
 
         foreach (var page in pages)
@@ -339,7 +339,7 @@ public sealed class ClassifiedPageStudentAssignmentService(
 
     private static bool TryGetSingleThesisForStudent(
         LocalThesisCollection theses,
-        LocalStudentId studentId,
+        StudentId studentId,
         out ThesisId thesisId,
         out string reason)
     {

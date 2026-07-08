@@ -16,14 +16,23 @@ namespace FactDatabase.Usage;
 //     public required DocumentId DocumentId { get; init; }
 // }
 
-public sealed class InputDocumentFact()
+public interface INaturalKey<TKey>
+{
+    public TKey GetNaturalKey(FactDb db);
+}
+
+public sealed class InputDocumentFact : INaturalKey<DocumentId>
 {
     public required DocumentId DocumentId { get; init; }
+
     public required DateTimeOffset DocumentUpdatedAt { get; init; }
     public required Hash Version { get; init; }
+
     // Self is marked as stale on a reimport anyway so we never need to consider this.
     // UpdatedAt will be rerun from code and self will be recreated.
     public OptionalFactId Source { get; init; } = OptionalFactId.Null;
+
+    public DocumentId GetNaturalKey(FactDb db) => DocumentId;
 }
 
 public sealed class PdfSplitExecutionFact
@@ -63,6 +72,7 @@ public sealed class ThesisPdfDataExtractionFact
     public required FactId<InputDocumentFact> SourcePdfFact { get; init; }
 
     public required DocumentId Pdf { get; init; }
+
     public required TitlePages TitlePages { get; init; }
     public required bool HasDeclarationPage { get; init; }
 }
@@ -81,7 +91,7 @@ public sealed class StudentThesisImportRowFact
     public required OneForEachEnumMemberArray<ThesisNameLanguage, string?> ThesisName { get; init; }
 }
 
-public readonly record struct LocalTeacherId(int Id);
+public readonly record struct TeacherId(int Id);
 
 public sealed class StudentThesisAssignmentFact
 {
@@ -89,8 +99,8 @@ public sealed class StudentThesisAssignmentFact
     public required OptionalFactId<StudentThesisImportRowFact> SourceId { get; init; }
 
     public required ThesisId Thesis { get; init; }
-    public required LocalStudentId Student { get; init; }
-    public required LocalTeacherId Teacher { get; init; }
+    public required StudentId Student { get; init; }
+    public required TeacherId Teacher { get; init; }
 }
 
 public readonly struct OverridableThesisAssignment

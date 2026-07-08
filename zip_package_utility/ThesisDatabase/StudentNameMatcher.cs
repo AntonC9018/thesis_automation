@@ -24,7 +24,7 @@ public readonly record struct StudentMatchError(
     UnmatchedReason Reason);
 
 public readonly record struct StudentMatchResult(
-    LocalStudentId StudentId,
+    StudentId StudentId,
     double BestScore,
     double SecondBestScore,
     UnmatchedReason Reason)
@@ -43,7 +43,7 @@ public readonly record struct StudentMatchResult(
     }
 
     public static StudentMatchResult Match(
-        LocalStudentId studentId,
+        StudentId studentId,
         double score)
     {
         return new(
@@ -56,7 +56,7 @@ public readonly record struct StudentMatchResult(
     public static StudentMatchResult NoMatch(UnmatchedReason reason)
     {
         return new(
-            StudentId: LocalStudentId.Null,
+            StudentId: StudentId.Null,
             BestScore: 0,
             SecondBestScore: 0,
             Reason: reason);
@@ -66,7 +66,7 @@ public readonly record struct StudentMatchResult(
         double score)
     {
         return new(
-            StudentId: LocalStudentId.Null,
+            StudentId: StudentId.Null,
             BestScore: score,
             SecondBestScore: 0,
             Reason: UnmatchedReason.LowScore);
@@ -77,14 +77,14 @@ public readonly record struct StudentMatchResult(
         double secondBestScore)
     {
         return new(
-            StudentId: LocalStudentId.Null,
+            StudentId: StudentId.Null,
             BestScore: bestScore,
             SecondBestScore: secondBestScore,
             Reason: UnmatchedReason.LowScore);
     }
 }
 
-public readonly record struct WorkbookStudentNameBad(LocalStudentId Id)
+public readonly record struct WorkbookStudentNameBad(StudentId Id)
 {
 }
 
@@ -92,8 +92,8 @@ public readonly record struct WorkbookStudentNameBad(LocalStudentId Id)
 // Should probably happen on import, 
 // even though that would mean a matcher needs to exist in the student collection
 public readonly record struct WorkbookStudentDuplicated(
-    LocalStudentId OriginalId,
-    LocalStudentId DuplicateId)
+    StudentId OriginalId,
+    StudentId DuplicateId)
 {
 }
 
@@ -119,7 +119,7 @@ public sealed class StudentNameMatcher(
                 continue;
             }
 
-            LocalStudentId? ExistingWithMatchingName()
+            StudentId? ExistingWithMatchingName()
             {
                 foreach (var a in builder)
                 {
@@ -158,7 +158,7 @@ public sealed class StudentNameMatcher(
         }
 
         // TODO: Only keep track of 2 top candidates.
-        var candidateScores = new Dictionary<LocalStudentId, (double Score, Name Alias)>();
+        var candidateScores = new Dictionary<StudentId, (double Score, Name Alias)>();
         var candidateCount = 0;
         foreach (var alias in _aliases)
         {
@@ -216,6 +216,6 @@ public sealed class StudentNameMatcher(
 }
 
 public readonly record struct StudentNameAlias(
-    LocalStudentId StudentId,
+    StudentId StudentId,
     Name DisplayName,
     NormalizedName Normalized);
