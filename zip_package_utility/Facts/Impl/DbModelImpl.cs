@@ -5,7 +5,11 @@ namespace FactDatabase;
 
 public sealed class FactDbModel
 {
-    public SelectionDefinitionCollection GetProvidedSelections(IEnumerable<Type> types) 
+    public SelectionDefinitionCollection GetProvidedSelections(IEnumerable<FactTypeInfo> types) 
+        => throw new NotImplementedException();
+    public SelectionDefinitionCollection Selections
+        => throw new NotImplementedException();
+    public SelectionBindingDefinitionCollection Bindings
         => throw new NotImplementedException();
     public FactTypeInfoCollection FactTypes
         => throw new NotImplementedException();
@@ -95,6 +99,7 @@ public interface ISelectionProviderDefinition : IBindingSide
     public SelectionProviderType ProviderType { get; }
     // public ISelectionKeySelector KeySelector { get; }
 }
+
 public interface ISelectionConsumerDefinition : IBindingSide
 {
     public SelectionConsumerType ConsumerType { get; }
@@ -150,6 +155,8 @@ public sealed class SelectionSlotDefinitionCollection : IReadOnlyList<ISelection
 
 public sealed class SelectionBindingDefinitionCollection : IReadOnlyList<ISelectionBindingDefinition>
 {
+    public IEnumerable<ISelectionBindingDefinition> GetByProviderTypes(IEnumerable<FactTypeInfo> types) 
+        => throw new NotImplementedException();
     public ISelectionBindingDefinition this[int index] => throw new NotImplementedException();
     public int Count => throw new NotImplementedException();
     public IEnumerator<ISelectionBindingDefinition> GetEnumerator() => throw new NotImplementedException();
@@ -160,14 +167,14 @@ public readonly record struct FactTypeId(int Value);
 
 public sealed class SelectionProviderType
 {
+    public FactTypeInfo Type => throw new NotImplementedException();
     public FactTypeId Id  => throw new NotImplementedException();
-    public Type ClrType => throw new NotImplementedException();
 }
 
 public sealed class SelectionConsumerType
 {
+    public FactTypeInfo Type => throw new NotImplementedException();
     public FactTypeId Id  => throw new NotImplementedException();
-    public Type ClrType => throw new NotImplementedException();
 }
 
 public sealed class SelectionConsumerTypeCollection : IReadOnlyList<SelectionConsumerType>
@@ -188,6 +195,7 @@ public interface IInvalidationPolicy
 
 public interface IFieldModel
 {
+    Type ClrType { get; }
     string Path { get; }
     // string DbName { get; }
 }

@@ -8,7 +8,9 @@ public readonly record struct Hash(string? Value)
 {
     // Stub, should use SHA---
     public Hash(HashCode hashCode) : this("") => throw new NotImplementedException();
-    public Hash(Stream stream) : this("") => throw new NotImplementedException();
+    // public Hash(Stream stream) : this("") => throw new NotImplementedException();
+    public static Task<Hash> From(Stream stream, CancellationToken cancellationToken) 
+        => throw new InvalidOperationException();
     public static Hash Empty => new((string?) null);
     public static Hash GetFullFactHash<T>(T fact) => throw new NotImplementedException();
 }
@@ -143,7 +145,6 @@ public readonly struct FactAccessor(
         typed = default;
         return false;
     }
-
     public FactAccessor<T> As<T>()
     {
         bool ok = Is<T>(out var ret);
@@ -152,10 +153,72 @@ public readonly struct FactAccessor(
     }
 }
 
+public readonly struct OptionalFactAccessor(
+    FactDb _db,
+    OptionalFactId _id)
+{
+    public FactDb Db => _db;
+    public OptionalFactId Id => _id;
+    public bool HasValue => _id.HasValue;
+    public FactAccessor Value
+    {
+        get
+        {
+            if (!_id.HasValue)
+            {
+                throw new InvalidOperationException("Id is null");
+            }
+            return new(_db, _id.Value);
+        }
+    }
+
+    public bool Is<T>(out FactAccessor<T> typed)
+    {
+        if (!HasValue)
+        {
+            typed = default;
+            return false;
+        }
+        return Value.Is(out typed);
+    }
+    public OptionalFactAccessor<T> As<T>()
+    {
+        if (!HasValue)
+        {
+            return new(this);
+        }
+        bool ok = Is<T>(out _);
+        Debug.Assert(ok);
+        return new(this);
+    }
+}
+
+public readonly struct OptionalFactAccessor<T>(
+    OptionalFactAccessor _impl)
+{
+    public FactDb Db => _impl.Db;
+    public OptionalFactId Id => _impl.Id;
+    public bool HasValue => _impl.HasValue;
+    public FactAccessor<T> Value
+    {
+        get
+        {
+            return Db.Get(Id.Value).As<T>();
+        }
+    }
+}
+
 public sealed class FactDb
 {
-    public FactAccessor Get(FactId id) => new(this, id);
-    public FactAccessor<T> Get<T>(FactId<T> id) => Get(id.Id).As<T>();
+    public FactAccessor Get(FactId id) 
+        => new(this, id);
+    public FactAccessor<T> Get<T>(FactId<T> id) 
+        => Get(id.Id).As<T>();
+    public OptionalFactAccessor Get(OptionalFactId id) 
+        => new(this, id);
+    public OptionalFactAccessor<T> Get<T>(OptionalFactId<T> id) 
+        => Get(new OptionalFactId(id.Value)).As<T>();
+
     internal T GetTempFactDataRef<T>(FactId<T> id) => throw new NotImplementedException();
     internal CommonFactData GetTempCommonFactDataRef(FactId id) => throw new NotImplementedException();
 
