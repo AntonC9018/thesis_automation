@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Diagnostics;
 using System.Text.RegularExpressions;
 using DocumentDatabase;
@@ -39,154 +40,6 @@ public sealed class RuleAnchorAttribute
     public string? RuleName { get; set; }
 }
 
-public readonly record struct RetiredKeyBatch<TKey>(
-    IEnumerable<TKey> Keys);
-
-public interface IFactSuspender
-{
-    // First, send a db request that edits all facts recursively in the db.
-    // Second, modify the state of all facts that are loaded in memory.
-    public Task SuspendKeys<TKeyComponent>(
-        TaskExecutionContext context,
-        FactDb factDb,
-        SuspensionCauseTag causeTag,
-        IEnumerable<TKeyComponent> batch);
-}
-
-public readonly record struct SuspensionCauseTag(string Value);
-
-file readonly record struct SuspensionItem(SuspensionCauseTag CauseTag, ISelectionBindingDefinition Binding);
-file struct SuspensionLevelBuilder()
-{
-    private List<SuspensionItem>? _values;
-
-    public void Add(SuspensionCauseTag cause, ISelectionBindingDefinition binding)
-    {
-        (_values ??= new()).Add(new(cause, binding));
-    }
-    public readonly bool IsEmpty => _values is null;
-    public SuspensionLevel Build() => new(_values!);
-}
-
-file readonly record struct SuspensionLevel(List<SuspensionItem> Values);
-
-file readonly record struct SuspensionPlan(
-    List<SuspensionLevel> Levels,
-    (Type Type, IFieldModel AffectedField)[] FirstAffected);
-
-public sealed class FactSuspender : IFactSuspender
-// Could take this in an cache stuff (FactDbModel _model)
-{
-    private SuspensionPlan CreatePlan(
-        Type keyComponentType)
-    {
-    }
-
-    public async Task SuspendKeys<TKeyComponent>(
-        TaskExecutionContext context,
-        FactDb factDb,
-        SuspensionCauseTag suspensionCauseTag,
-        IEnumerable<TKeyComponent> batch)
-    {
-        var model = factDb.Model;
-        var firstAffected = factDb.Model.FactTypes.Select(
-            x => (Type: x, AffectedField: x.NaturalKey.Fields.FirstOrDefault(
-                    f => f.ClrType == typeof(TKeyComponent))))
-            .Where(x => x.AffectedField != null)
-            .ToArray();
-        if (firstAffected.Length == 0)
-        {
-            throw new InvalidOperationException("No fact type would ever get affected by this!");
-        }
-        var firstAffectedFactTypes = firstAffected.Select(x => x.Type).ToHashSet();
-
-        // Optionals are processed normally.
-        var alreadyIncludedBindings = new HashSet<ISelectionBindingDefinition>();
-        var levels = new List<SuspensionLevel>();
-        var allBindings = model.Bindings;
-        {
-            var level = new SuspensionLevelBuilder();
-            foreach (var b in allBindings)
-            {
-                if (!firstAffectedFactTypes.Contains(b.Provider.ProviderType.Type))
-                {
-                    continue;
-                }
-                if (alreadyIncludedBindings.Add(b))
-                {
-                    level.Add(new("suspended-by-key"), b);
-                }
-            }
-            if (level.IsEmpty)
-            {
-                return;
-            }
-            levels.Add(level.Build());
-        }
-
-        while (true)
-        {
-            var level = new SuspensionLevelBuilder();
-            var consumerTypes = new HashSet<FactTypeInfo>();
-            foreach (var it in levels[^1].Values)
-            {
-                consumerTypes.Add(it.Binding.Consumer.ConsumerType.Type);
-            }
-
-            foreach (var b in allBindings.GetByProviderTypes(consumerTypes))
-            {
-                if (!alreadyIncludedBindings.Add(b))
-                {
-                    continue;
-                }
-                level.Add(new("provider-suspended-cascade"), b);
-            }
-
-            if (level.IsEmpty)
-            {
-                break;
-            }
-
-            levels.Add(level.Build());
-        }
-
-        
-        // TODO: This should be put in a temp table, don't store causes that aren't used.
-        // TODO: Remove causes that aren't referenced after suspensions are lifted.
-        // TODO: Maybe just store the cause inline? I guess that makes more sense.
-        // new_suspension_causes = SELECT key..., id FROM (
-        //     BULK INSERT INTO fact_suspension_cause(key_removed, tag, created_at)
-        //     VALUES ($(encode(batch.Value)) AS key..., $suspensionCauseTag, current_time)
-
-        // CREATE TEMP TABLE current_suspended(ord, fact_id, cause_id);
-
-        // First level:
-        // CREATE TEMP TABLE new_suspended(ord, fact_id, cause_id);
-
-        // INSERT INTO new_suspended(fact_id, cause_id)
-        // SELECT fact.id AS fact_id, causes.id AS cause_id FROM $affectedFactTypes[i] as fact
-        // INNER JOIN new_suspended_causes AS suspension_causes
-        // ON suspension_causes.key... = $key_selector(fact)
-        // INNER JOIN fact_status
-        // ON fact.id = fact_status.fact_id
-        // WHERE fact_status.status in ('current', 'suspended')
-        // LEFT JOIN fact_suspensions
-        // ON fact_suspensions.id = fact_id AND fact_suspendsions.cause_id = cause_id
-        // WHERE fact_suspensions.id = NULL
-        //
-        //
-        // WHILE (true):
-        //
-        // IF NOT EXIST new_suspended RETURN;
-        //
-        // INSERT INTO fact_suspension(fact_id, cause_id)
-        // SELECT fact_id, cause_id FROM new_suspended
-        // 
-        // 
-        // 
-        return Task.CompletedTask;
-    }
-}
 
 // TODO: Implementing this is pretty easy.
 public interface ILinearLookup<T>
@@ -263,13 +116,33 @@ file sealed class LazyInputDocumentData(
     }
 }
 
+public sealed class FactUpdateBatchBuilder()
+{
+    public void SetCreation(Creation creation) => throw new NotImplementedException();
+    public void SetSuspensionCause(SuspensionCauseTag tag) => throw new NotImplementedException();
+    public void NewFact<TFact>(TFact fact) => throw new NotImplementedException(); 
+    public void RestoreKey<TKey>(TKey key) => throw new NotImplementedException();
+    // public void RetireKey(TKey key) => throw new NotImplementedException();
+    public void SuspendKey<TKey>(TKey key) => throw new NotImplementedException();
+    public FactUpdateBatch Build() => throw new NotImplementedException();
+}
+
+public sealed class FactUpdateBatch();
+public sealed class FactBatchUpdateExecutionResult();
+
+public interface IFactBatchExecutor
+{
+    public Task<FactBatchUpdateExecutionResult> Run(
+        TaskExecutionContext context,
+        FactUpdateBatch batch);
+}
+
 public sealed class Helper(
     FactDb _factDb,
     DocumentDb _documents,
     DocumentImporter _importer,
     IFactLoader _factLoader,
-    FactAdder _factAdder,
-    IFactSuspender _factSuspender)
+    IFactBatchExecutor _factBatchExecutor)
 {
     public async Task LoadDocuments(
         TaskExecutionContext context)
@@ -304,11 +177,8 @@ public sealed class Helper(
             .ByNaturalKey<DocumentId>()
             .ForFactType<InputDocumentFact>();
 
-        // Maybe have an update batch builder that's going to just store the new document data as well.
-        // Then apply the whole batch to the fact db.
-        // Can store the supersession data as well in this case.
-        var suspendedDocuments = new List<DocumentId>();
-        var restoredDocuments = new List<DocumentId>();
+        var builder = new FactUpdateBatchBuilder();
+        builder.SetSuspensionCause(new SuspensionCauseTag("document missing from file system"));
 
         foreach (var document in _documents.GetDocumentsWithType(importedDocumentTypes))
         {
@@ -333,7 +203,7 @@ public sealed class Helper(
                 }
                 case (FactExistance.Current, DocumentExistance.NotExisting):
                 {
-                    suspendedDocuments.Add(document.Id);
+                    builder.SuspendKey(document.Id);
                     break;
                 }
                 case (FactExistance.NotExisting, DocumentExistance.New or DocumentExistance.Existing):
@@ -354,7 +224,7 @@ public sealed class Helper(
 
                     if (factExistance == FactExistance.Suspended)
                     {
-                        restoredDocuments.Add(document.Id);
+                        builder.RestoreKey(document.Id);
                     }
                     break;
                 }
@@ -417,16 +287,13 @@ public sealed class Helper(
                     DocumentUpdatedAt = data.DocumentUpdatedAt,
                     Version = data.Hash,
                 };
-                _factAdder.Add(_factDb, newDocumentsCreation, newFact);
+                builder.NewFact(newFact);
             }
         }
 
-        await _factSuspender.SuspendKeys(
+        await _factBatchExecutor.Run(
             context,
-            _factDb,
-            // TODO: store as id into another table.
-            new SuspensionCauseTag("document missing from file system"),
-            suspendedDocuments);
+            builder.Build());
 
         var invalidatedIds = await Functionality.InvalidateFacts(context, _factLoader, _factDb);
     }

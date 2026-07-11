@@ -200,11 +200,3 @@ public interface IFieldModel
     // string DbName { get; }
 }
 
-public enum FactCurrentness
-{
-    Current,
-    Suspended,
-    Stale,
-    Retired, // applied to e.g. the rows
-    Invalid,
-}
