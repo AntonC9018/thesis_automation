@@ -105,10 +105,12 @@ public sealed class StudentThesisAssignmentFact
 
 public readonly struct OverridableThesisAssignment
 {
-    public required OptionalFactId<StudentThesisAssignmentFact> Fact { get; init; }
+    public required OptionalFactId<StudentThesisAssignmentFact> SourceFact { get; init; }
 
     // Is either the value from the fact, or the value specified manually.
     public required ThesisId EffectiveThesisId { get; init; }
+
+    public readonly bool IsManual => !SourceFact.HasValue;
 }
 
 public sealed class ThesisPdfThesisAssignmentFact

@@ -89,7 +89,7 @@ public static class BuilderUsage
                 // I HAVE to look for alternatives, this is not sustainable.
                 MapDocumentSlot(db.Get(x.ImageData))));
 
-            f.DependsOn(x => x.Thesis.Fact)
+            f.DependsOn(x => x.Thesis.SourceFact)
                 .InvalidatedWhenAnyFieldChanges()
                 .ConsumesCurrent(assignedThesis)
                 .Matching(x => x.Thesis.EffectiveThesisId);
