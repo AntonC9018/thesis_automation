@@ -78,19 +78,6 @@ public sealed class InvalidatedFactCollection : IEnumerable<FactId>
     public IEnumerable<FactId> NotIn(IEnumerable<FactId> x) => throw new NotImplementedException();
 }
 
-public interface IQuerySelectionBuilder
-{
-    public void AddSelectionBinding(ISelectionBindingDefinition binding);
-}
-
-public sealed class QuerySelectionBuilder<TFact, TKey>(FactDb _db) : IQuerySelectionBuilder
-{
-    public void AddKeySelector()
-    {
-        throw new NotImplementedException();
-    }
-}
-
 public interface IFactLoader
 {
     public Task Load(
