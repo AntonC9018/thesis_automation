@@ -139,15 +139,6 @@ public static class BuilderUsage
             f.OverridableThesis(assignedThesis, x => x.ThesisAssignment);
         });
 
-        builder.Fact<PdfSplitExecutionFact>(f =>
-        {
-            f.NaturalKey(x => x.Pdf);
-            f.DependsOn(x => x.SourceFact)
-                .InvalidatedWhenAnyFieldChanges()
-                .ConsumesCurrent(thesisPdf)
-                .MatchingOwnNaturalKey();
-        });
-
         // This one needs more thought. It's not clear how this is going to be invalidated.
         // We have no way of checking, so invalidate always?
         builder.Fact<SplitImageFact>(f =>
@@ -177,6 +168,18 @@ public static class BuilderUsage
         builder.Fact<StudentThesisImportBatchFact>(f =>
         {
             f.NaturalKey(x => x.ImportedHash);
+        });
+
+        builder.Fact<StudentThesisImportRowFact>(f =>
+        {
+            // For now, only one of these is allowed.
+            f.NaturalKey(x => new
+            {
+                x.StudentName, 
+                x.Group,
+            });
+            f.DependsOn(x => x.SourceId)
+                .InvalidatedWhenAnyOfTheseChange(x => x.ImportedHash);
         });
 
         builder.Fact<StudentThesisAssignmentFact>(f =>

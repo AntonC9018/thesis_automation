@@ -85,6 +85,7 @@ public sealed class StudentThesisImportBatchFact
 public sealed class StudentThesisImportRowFact
 {
     public required FactId<StudentThesisImportBatchFact> SourceId { get; init; }
+    // public required int RowNumber { get; init; }
     public required Name? StudentName { get; init; }
     public required ScheduleLib.Group? Group { get; init; }
     public required Name? TeacherName { get; init; }
