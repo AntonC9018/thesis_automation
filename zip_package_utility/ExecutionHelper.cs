@@ -23,6 +23,9 @@ internal static class ExecutionHelper
         services
             .AddOptions<ScannedThesisDocumentsRecognizerSettings>()
             .BindConfiguration("ScannedThesisImages");
+        services
+            .AddOptions<ThesisWorkbookSettings>()
+            .BindConfiguration("ThesisWorkbook");
         ItUsmWebsiteApi.Register(services);
         ThesisListParser.Register(services);
         services.AddKeyedSingleton<INameRemapper, DoNothingNameRemapper>(NameMappingKeys.Teacher);
@@ -66,13 +69,30 @@ internal static class ExecutionHelper
     public static async ValueTask<TaskExecutionContext> CreateTaskExecutionContext(
         BaseExecutionContext context,
         IServiceProvider sp,
-        string thesisExcelPath)
+        ThesisWorkbookSettings settings)
     {
-        var thesesList = await ParseLicentaTheses();
+        ThesisList thesesList;
+        switch (settings.Source)
+        {
+            case ThesisImportSource.Workbook:
+                thesesList = await ParseWorkbookTheses();
+                break;
+            case ThesisImportSource.FmiWebsiteJson:
+                thesesList = FmiWebsiteThesesImporter.ImportFromPath(
+                    path: settings.Path,
+                    thesisType: ThesisType.Licenta,
+                    teacherNameRemapper: sp.GetRequiredKeyedService<INameRemapper>(NameMappingKeys.Teacher),
+                    studentNameRemapper: sp.GetRequiredKeyedService<INameRemapper>(NameMappingKeys.Student));
+                break;
+            default:
+                throw new InvalidOperationException(
+                    $"Unsupported theses import source '{settings.Source}'.");
+        }
+
         var workbook = ThesisWorkbookDomain.Create(thesesList.Items);
         context.Events.Add(
             KnownExecutionEvents.ParsedThesisWorkbook,
-            thesisExcelPath);
+            settings.Path);
         sp.SetAmbient(workbook);
 
         return new()
@@ -81,16 +101,15 @@ internal static class ExecutionHelper
             ServiceProvider = sp,
         };
 
-        async Task<ThesisList> ParseLicentaTheses()
+        async ValueTask<ThesisList> ParseWorkbookTheses()
         {
             var thesisFileParser = sp.GetRequiredService<ThesisListParser>();
             await using var thesisFile = new FileStream(
-                thesisExcelPath, 
+                settings.Path,
                 FileMode.Open,
                 FileAccess.Read,
                 FileShare.ReadWrite);
-            var thesesList = thesisFileParser.Parse(thesisFile, ThesisType.Licenta);
-            return thesesList;
+            return thesisFileParser.Parse(thesisFile, ThesisType.Licenta);
         }
     }
 }

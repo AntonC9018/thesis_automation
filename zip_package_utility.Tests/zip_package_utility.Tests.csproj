@@ -7,5 +7,9 @@
         <ProjectReference Include="..\zip_package_utility\zip_package_utility.csproj" />
     </ItemGroup>
 
+    <ItemGroup>
+        <None Update="Fixtures\**\*.json" CopyToOutputDirectory="PreserveNewest" />
+    </ItemGroup>
+
     <Import Project="..\build\TestReferences.targets" />
 </Project>

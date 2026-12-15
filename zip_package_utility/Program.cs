@@ -41,11 +41,11 @@ sealed class CliApp
         var baseContext = ExecutionHelper.CreateBaseExecutionContext(di, cancellationToken);
         di.SetAmbient(baseContext);
 
-        var thesesPath = di.GetRequiredService<IOptions<ThesisWorkbookSettings>>().Value.Path;
+        var thesesSettings = di.GetRequiredService<IOptions<ThesisWorkbookSettings>>().Value;
         var taskExecutionContext = await ExecutionHelper.CreateTaskExecutionContext(
             baseContext,
             di,
-            thesesPath);
+            thesesSettings);
         di.SetAmbient(taskExecutionContext);
 
         var ret = await next();

@@ -6,8 +6,15 @@ using ScheduleLib.Theses.Parsing;
 
 namespace ThesisReview;
 
+public enum ThesisImportSource
+{
+    Workbook,
+    FmiWebsiteJson,
+}
+
 public sealed class ThesisWorkbookSettings
 {
+    public ThesisImportSource Source { get; set; } = ThesisImportSource.Workbook;
     public string Path { get; set; } = "data/theses.xlsx";
 }
 

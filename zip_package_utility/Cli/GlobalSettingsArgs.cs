@@ -10,6 +10,12 @@ sealed class GlobalSettingsArgs : IArgumentModel
 
     [Option("ThesesWorkbookPath")]
     public string? ThesesWorkbookPath { get; set; }
+
+    [Option("ThesesPath")]
+    public string? ThesesPath { get; set; }
+
+    [Option("ThesesSource")]
+    public string? ThesesSource { get; set; }
 }
 
 sealed class ApplyGlobalSettingsOverrides(Ambient<GlobalSettingsArgs> _values) : 
@@ -35,7 +41,24 @@ sealed class ApplyGlobalSettingsOverrides(Ambient<GlobalSettingsArgs> _values) :
     public void Configure(ThesisWorkbookSettings options)
     {
         var v = GetArgs();
-        if (v.ThesesWorkbookPath != null)
+        if (v.ThesesSource != null)
+        {
+            if (!Enum.TryParse<ThesisImportSource>(
+                    v.ThesesSource,
+                    ignoreCase: true,
+                    out var source))
+            {
+                throw new ArgumentException(
+                    $"Unknown theses import source '{v.ThesesSource}'. Expected {nameof(ThesisImportSource.Workbook)} or {nameof(ThesisImportSource.FmiWebsiteJson)}.",
+                    nameof(v.ThesesSource));
+            }
+            options.Source = source;
+        }
+        if (v.ThesesPath != null)
+        {
+            options.Path = v.ThesesPath;
+        }
+        else if (v.ThesesWorkbookPath != null)
         {
             options.Path = v.ThesesWorkbookPath;
         }

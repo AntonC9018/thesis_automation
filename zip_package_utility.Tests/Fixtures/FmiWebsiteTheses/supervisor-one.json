@@ -1,0 +1,32 @@
+{
+    "content": [
+        {
+            "thesisId": 1001,
+            "thesisType": {
+                "typeId": 2,
+                "type": "TEZA_DE_LICENTA",
+                "label": "Teză de licenta"
+            },
+            "teacher": "Exemplu Ana",
+            "thesisNameRo": "Temă fictivă despre sortarea listelor",
+            "thesisNameEn": "Fictional thesis about sorting lists",
+            "thesisNameRu": "Вымышленная работа о сортировке списков",
+            "studentName": "Elev Unu",
+            "studentGroup": "TEST-101"
+        },
+        {
+            "thesisId": 1002,
+            "thesisType": {
+                "typeId": 2,
+                "type": "TEZA_DE_LICENTA",
+                "label": "Teză de licenta"
+            },
+            "teacher": "Exemplu Ana",
+            "thesisNameRo": "Temă fictivă despre rețele de calculatoare",
+            "thesisNameEn": "Fictional thesis about computer networks",
+            "thesisNameRu": "Вымышленная работа о компьютерных сетях",
+            "studentName": "Elev Doi",
+            "studentGroup": "TEST-102"
+        }
+    ]
+}

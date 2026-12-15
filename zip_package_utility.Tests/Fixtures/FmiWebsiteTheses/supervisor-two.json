@@ -1,0 +1,30 @@
+{
+    "content": [
+        {
+            "thesisId": 2001,
+            "thesisType": {
+                "typeId": 3,
+                "type": "TEZA_DE_MASTER",
+                "label": "Teză de master"
+            },
+            "teacher": "Proba Sergiu",
+            "thesisNameRo": "Temă fictivă de master despre baze de date",
+            "thesisNameEn": "Fictional master thesis about databases",
+            "thesisNameRu": "Вымышленная магистерская работа о базах данных",
+            "studentName": "Elev Trei",
+            "studentGroup": "TEST-201"
+        },
+        {
+            "thesisId": 2002,
+            "thesisType": {
+                "typeId": 2,
+                "type": "TEZA_DE_LICENTA",
+                "label": "Teză de licenta"
+            },
+            "teacher": "Proba Sergiu",
+            "thesisNameRu": "Вымышленная работа для русской группы",
+            "studentName": "Elev Patru",
+            "studentGroup": "RU-101"
+        }
+    ]
+}
