@@ -7,11 +7,14 @@
     <ItemGroup>
         <ProjectReference Include="..\Common\Common.csproj" />
         <ProjectReference Include="..\ThesisReview\ThesisReview.csproj" />
-        <ProjectReference Include="..\ScheduleLib\src\Features\ThesesParsing\ThesesParsing.csproj" />
-        <ProjectReference Include="..\ScheduleLib\src\Features\FmiWebsiteInterop\FmiWebsiteInterop.csproj" />
+        <ProjectReference Include="..\vendor\ScheduleLib\src\Features\ThesesParsing\ThesesParsing.csproj" />
+        <ProjectReference Include="..\vendor\ScheduleLib\src\Features\FmiWebsiteInterop\FmiWebsiteInterop.csproj" />
     </ItemGroup>
 
     <ItemGroup>
+        <PackageReference Include="Anton.Utilities" Version="0.3.0" />
+        <PackageReference Include="Anton.Utilities.Parsing" Version="0.3.0" />
+        <PackageReference Include="Anton.Utilities.DependencyInjection" Version="0.3.0-preview.1" />
         <PackageReference Include="CommandDotNet" Version="8.1.1" />
         <PackageReference Include="GreenDonut" Version="15.1.9" />
         <PackageReference Include="Microsoft.Extensions.Configuration.Json" Version="10.0.9" />

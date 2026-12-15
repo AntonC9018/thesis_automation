@@ -1,4 +1,0 @@
-[submodule "ScheduleLib"]
-	path = ScheduleLib
-	url = https://github.com/AntonC9018/ScheduleLib
-	branch = ui

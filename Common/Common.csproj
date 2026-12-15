@@ -1,5 +1,5 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk">
     <ItemGroup>
-        <ProjectReference Include="..\ScheduleLib\src\ScheduleLib\ScheduleLib.Helper\ScheduleLib.Helper.csproj" />
+        <PackageReference Include="Anton.Utilities" Version="0.3.0" />
     </ItemGroup>
 </Project>

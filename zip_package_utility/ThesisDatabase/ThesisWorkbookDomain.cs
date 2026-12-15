@@ -1,7 +1,6 @@
 using System.Diagnostics;
 using DocumentDatabase;
-using ScheduleLib;
-using ScheduleLib.Helper;
+using Anton.Utilities;
 using ScheduleLib.Parsing;
 using ScheduleLib.Theses.Parsing;
 

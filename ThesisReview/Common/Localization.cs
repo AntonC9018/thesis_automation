@@ -1,4 +1,4 @@
-using ScheduleLib.Helper;
+using Anton.Utilities;
 using UniversityModels;
 
 namespace ThesisReview.Common;

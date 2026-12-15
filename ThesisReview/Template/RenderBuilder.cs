@@ -1,6 +1,6 @@
 using DocumentDatabase;
 using Microsoft.Extensions.DependencyInjection;
-using ScheduleLib.DependencyInjection;
+using Anton.Utilities.DependencyInjection;
 using ThesisReview.Common;
 using UniversityModels;
 

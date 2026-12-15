@@ -1,0 +1,13 @@
+<Project>
+    <ItemGroup>
+        <None Include="$(ProjectDir)data\**\*.*" CopyToOutputDirectory="Always" />
+    </ItemGroup>
+
+    <ItemGroup Condition="'$(IncludeHelpers)' == 'true'">
+        <Using Include="Anton.Utilities.UnreachableHelper" Static="true" />
+        <PackageReference Include="Anton.Utilities" Version="$(AntonUtilitiesVersion)" />
+        <PackageReference Include="Anton.AutoConstructor.SourceGenerator" Version="1.0.3" />
+    </ItemGroup>
+
+    <Import Project="$(RootPath)build\Test.targets" Condition="'$(IsTestProject)' == 'true'"/>
+</Project>

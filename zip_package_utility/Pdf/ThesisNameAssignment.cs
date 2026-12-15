@@ -2,7 +2,7 @@ using DocumentDatabase;
 using DocumentDatabase.Persistence.Abstractions;
 using Microsoft.Extensions.DependencyInjection;
 using ScheduleLib.Core.Services;
-using ScheduleLib.Helper.Parsing;
+using Anton.Utilities.Parsing;
 using ScheduleLib.Parsing;
 using ScheduleLib.Theses.Parsing;
 
@@ -113,7 +113,7 @@ public sealed class ThesisToDocumentAssigner(
 
     private static Name? ParseName(string rawName)
     {
-        var parser = new Parser(rawName);
+        var parser = new SequenceReader(rawName);
         var parsedName = NameHelper.TryParseName(ref parser);
         if (parsedName is null)
         {

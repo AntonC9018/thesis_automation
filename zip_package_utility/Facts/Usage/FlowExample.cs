@@ -2,7 +2,7 @@ using System.Collections.Immutable;
 using System.Diagnostics;
 using System.Text.RegularExpressions;
 using DocumentDatabase;
-using ScheduleLib.Helper;
+using Anton.Utilities;
 using ThesisReview;
 
 namespace FactDatabase.Usage;

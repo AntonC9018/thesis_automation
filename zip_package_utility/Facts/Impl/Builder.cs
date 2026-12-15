@@ -1,6 +1,5 @@
 using System.Linq.Expressions;
-using ScheduleLib.Helper;
-using ScheduleLib.Helper.Expressions;
+using Anton.Utilities;
 
 namespace FactDatabase;
 
@@ -139,9 +138,7 @@ public sealed class FactArrayHelper<
         // Specific case of OneForEachEnumMember
         foreach (var index in data.Indices)
         {
-            var boxedIndex = Box.Create(index);
-            var thisItemAccessor = data.ItemAccessor.CurrySecondParameter(boxedIndex);
-            _ = thisItemAccessor;
+            _ = index;
             // E.g. make the builders / builder models here and store them.
             // Then when any action is done, it's done for each model.
             // Alternatively, have the system know about arrays to begin with.
@@ -205,17 +202,11 @@ public static class BuilderExtensions
 
             where TEnum : struct, Enum
         {
-            Expression<Func<OneForEachEnumMemberArray<TEnum, TItem>, TEnum, TItem>> arrayToItem = 
-                (arr, e) => Get(arr, e);
-
-            var factToItem = ExpressionHelper.ReplaceParameter(
-                arrayToItem,
-                AccessExpression.Create(arraySelector));
-
+            _ = arraySelector;
             return new(new()
             {
                 Indices = new EnumMembers<TEnum>(),
-                ItemAccessor = factToItem,
+                ItemAccessor = default!,
                 // cannot assign factSelector, must be normalized to OptionalFactId
                 DependencySelector = default!,
                 IsRequiredDependency = true,

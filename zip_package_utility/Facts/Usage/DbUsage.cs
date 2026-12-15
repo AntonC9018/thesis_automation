@@ -1,5 +1,5 @@
 using DocumentDatabase;
-using ScheduleLib.Helper;
+using Anton.Utilities;
 using ScheduleLib.Parsing;
 using ScheduleLib.Theses.Parsing;
 using ThesisReview;

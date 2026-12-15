@@ -1,6 +1,6 @@
 using Common;
 using Microsoft.Extensions.DependencyInjection;
-using ScheduleLib.DependencyInjection;
+using Anton.Utilities.DependencyInjection;
 
 namespace ThesisReview.Common;
 

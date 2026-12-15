@@ -1,6 +1,6 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
-using ScheduleLib.DependencyInjection;
+using Anton.Utilities.DependencyInjection;
 
 namespace DocumentDatabase.Persistence.Abstractions;
 

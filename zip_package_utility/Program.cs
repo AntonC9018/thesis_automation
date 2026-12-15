@@ -6,7 +6,7 @@ using DocumentDatabase.Persistence.Abstractions;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
-using ScheduleLib;
+using Anton.Utilities;
 using ScheduleLib.Theses.Parsing;
 using ThesisReview;
 using ThesisReview.Cli;

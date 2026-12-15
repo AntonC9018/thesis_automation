@@ -1,7 +1,7 @@
 using DocumentDatabase;
 using Common;
 using ThesisReview.Common;
-using ScheduleLib.DependencyInjection;
+using Anton.Utilities.DependencyInjection;
 using System.Runtime.CompilerServices;
 
 namespace ThesisReview.TemplateFill;
