@@ -12,7 +12,5 @@ This is what the old code does. Required are the Romanian title page, both scann
 and the scanned declaration, aviz and formular. A scanned Russian title page is added if there is
 one.
 
-## Open
-
-- Which page counts when one was scanned twice: the old code takes the first, its plan said the
-  latest.
+If a page was scanned more than once, the later one wins, since a rescan usually fixes the earlier
+page. The old code takes the first.
