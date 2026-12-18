@@ -1,6 +1,8 @@
 ﻿<Solution>
   <Project Path="Common/Common.csproj" />
   <Project Path="docx_conversion/docx_conversion.csproj" />
+  <Project Path="MockCohort/MockCohort.csproj" />
+  <Project Path="MockCohort.Tests/MockCohort.Tests.csproj" />
   <Project Path="vendor/ScheduleLib/src/Features/DriveHelper/DriveHelper.csproj" />
   <Project Path="vendor/ScheduleLib/src/Features/FmiWebsiteInterop/FmiWebsiteInterop.csproj" />
   <Project Path="vendor/ScheduleLib/src/Features/LayeredConfig/LayeredConfig.csproj" />

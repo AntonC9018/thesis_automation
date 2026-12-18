@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+    <PropertyGroup>
+        <OutputType>Library</OutputType>
+    </PropertyGroup>
+
+    <ItemGroup>
+        <ProjectReference Include="..\MockCohort\MockCohort.csproj" />
+    </ItemGroup>
+
+    <ItemGroup>
+        <PackageReference Include="PdfPig" Version="0.1.14" />
+    </ItemGroup>
+
+    <Import Project="..\build\Xunit.targets" />
+</Project>
