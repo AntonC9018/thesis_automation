@@ -20,7 +20,6 @@ the corrections made by hand.
   name ignoring diacritics. A step counts only if exactly one row and one student match. A row
   without a match is a new student, and an ambiguous one is also shown to the user.
 - If some rows cannot be read, the import records the others and removes nobody.
-- The import is app code, not a FactsLib job, since a job cannot read its own earlier outputs.
 - A student who leaves the list and later returns gets a new id, without the old corrections.
 - Text is brought to one form wherever it comes in: one encoding for "ș" and "ț", and trimmed
-  spaces. FactsLib compares text exactly, so otherwise a name read by OCR may not match the list.
+  spaces. Otherwise a name read by OCR may not match the list.
