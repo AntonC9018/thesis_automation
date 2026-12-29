@@ -66,14 +66,14 @@ public sealed class PipelineRules
 
         var interpret = facts.Rule<InterpretInputs>()
             .Producing<PageContent>()
-            .Create("interpret", version: 1);
+            .Create("interpret", version: 2);
         interpret.Anchor(inputs => inputs.Text)
             .InvalidatedWhenAnyOfTheseChange(text => new { text.TextRo, text.TextRu });
         Interpret = interpret;
 
         var assignPages = facts.Rule<AssignPagesInputs>()
             .ProducingMany<PageOwner>()
-            .Create("assign pages", version: 2);
+            .Create("assign pages", version: 3);
         assignPages.Anchor(inputs => inputs.Scan)
             .InvalidatedWhenAnyOfTheseChange(scan => scan.Path);
         assignPages.LookupSet(inputs => inputs.Pages)
@@ -93,13 +93,13 @@ public sealed class PipelineRules
 
         var readThesis = facts.Rule<ReadThesisInputs>()
             .Producing<ThesisFront>()
-            .Create("read thesis", version: 1);
+            .Create("read thesis", version: 2);
         readThesis.Anchor(inputs => inputs.Thesis);
         ReadThesis = readThesis;
 
         var assignThesis = facts.Rule<AssignThesisInputs>()
             .ProducingOptional<ThesisOwner>()
-            .Create("assign thesis", version: 1);
+            .Create("assign thesis", version: 2);
         assignThesis.Anchor(inputs => inputs.Front)
             .InvalidatedWhenAnyOfTheseChange(front => new { front.NameRo, front.NameRu });
         assignThesis.LookupSet(inputs => inputs.Students)
