@@ -120,15 +120,18 @@ public sealed class PipelineJobs(PipelineRules _rules, RunLog _log)
         job.Complete(new(
             Page: text.Page.GetValue(),
             Kind: content.Kind,
-            Name: content.Name,
-            Title: content.Title));
+            Name: content.Name));
         return Task.CompletedTask;
     }
 
     private Task AssignPages(Job<AssignPagesInputs, PageOwner[]> job, CancellationToken cancellationToken)
     {
         _log.Start("assign pages");
-        var matcher = new StudentMatcher(job.Inputs.Students.Select(x => x.GetValue()));
+        var russianNames = job.Inputs.ThesisOwners
+            .Select(x => x.GetValue())
+            .Where(x => x.NameRu is not null)
+            .Select(x => new StudentName(x.Student, x.NameRu!));
+        var matcher = new StudentMatcher([.. GetNames(job.Inputs.Students), .. russianNames]);
         var pages = job.Inputs.Contents
             .Select(x => x.GetValue())
             .OrderBy(x => x.Page.Number)
@@ -149,7 +152,8 @@ public sealed class PipelineJobs(PipelineRules _rules, RunLog _log)
         var hasRussianPage = pages is [_, { Kind: FormKind.TitlePageRu }];
         job.Complete(new(
             Thesis: job.Inputs.Thesis.Path.GetValue(),
-            Name: isRomanian ? pages[0].Name : null,
+            NameRo: isRomanian ? pages[0].Name : null,
+            NameRu: hasRussianPage ? pages[1].Name : null,
             TitlePageCount: (isRomanian, hasRussianPage) switch
             {
                 (false, _) => 0,
@@ -161,14 +165,28 @@ public sealed class PipelineJobs(PipelineRules _rules, RunLog _log)
     private Task AssignThesis(Job<AssignThesisInputs, ThesisOwner?> job, CancellationToken cancellationToken)
     {
         _log.Start("assign thesis");
-        var matcher = new StudentMatcher(job.Inputs.Students.Select(x => x.GetValue()));
+        var matcher = new StudentMatcher(GetNames(job.Inputs.Students));
+        var front = job.Inputs.Front.GetValue();
         ThesisOwner? owner = null;
-        if (job.Inputs.Front.Name is { } name && matcher.FindByName(name.GetValue()) is { } student)
+        if (front.NameRo is { } name && matcher.Find(name) is { } student)
         {
-            owner = new(job.Inputs.Front.Thesis.GetValue(), student);
+            owner = new(
+                Thesis: front.Thesis,
+                Student: student,
+                NameRu: front.NameRu);
         }
         job.Complete(owner);
         return Task.CompletedTask;
+    }
+
+    private static StudentName[] GetNames(FactCollection<Student> students)
+    {
+        return
+        [
+            .. students
+                .Select(x => x.GetValue())
+                .Select(x => new StudentName(x.Id, x.Name)),
+        ];
     }
 
     private async Task Pack(Job<PackInputs, PackOutputs> job, CancellationToken cancellationToken)

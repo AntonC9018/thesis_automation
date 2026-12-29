@@ -50,23 +50,32 @@ public sealed record PageText(
 public sealed record PageContent(
     [FactKey] PageKey Page,
     FormKind Kind,
-    string? Name,
-    string? Title);
+    string? Name);
 
 [FactKind]
 public sealed record PageOwner([FactKey] PageKey Page, Guid Student);
 
 /// <summary>What the first pages of a thesis say.</summary>
-/// <param name="Name">The author, or null if there is no title page in Romanian.</param>
+/// <param name="NameRo">The author, or null if there is no title page in Romanian.</param>
+/// <param name="NameRu">The same in Russian.</param>
 /// <param name="TitlePageCount">How many title pages it starts with.</param>
 [FactKind]
 public sealed record ThesisFront(
     [FactKey] string Thesis,
-    string? Name,
+    string? NameRo,
+    string? NameRu,
     int TitlePageCount);
 
+/// <param name="Thesis">The path of the PDF.</param>
+/// <param name="Student">The id of the student.</param>
+/// <param name="NameRu">
+/// The student's name in Russian, if the thesis has it. The list of students has none.
+/// </param>
 [FactKind]
-public sealed record ThesisOwner([FactKey] string Thesis, Guid Student);
+public sealed record ThesisOwner(
+    [FactKey] string Thesis,
+    Guid Student,
+    string? NameRu);
 
 /// <param name="Student">The id of the student.</param>
 /// <param name="Missing">What there is no ZIP without, or empty if there is one.</param>

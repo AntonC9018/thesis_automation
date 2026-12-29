@@ -12,7 +12,8 @@ public sealed record AssignPagesInputs(
     Scan Scan,
     FactCollection<Page> Pages,
     FactCollection<PageContent> Contents,
-    FactCollection<Student> Students);
+    FactCollection<Student> Students,
+    FactCollection<ThesisOwner> ThesisOwners);
 
 public sealed record ReadThesisInputs(ThesisPdf Thesis);
 
@@ -72,7 +73,7 @@ public sealed class PipelineRules
 
         var assignPages = facts.Rule<AssignPagesInputs>()
             .ProducingMany<PageOwner>()
-            .Create("assign pages", version: 1);
+            .Create("assign pages", version: 2);
         assignPages.Anchor(inputs => inputs.Scan)
             .InvalidatedWhenAnyOfTheseChange(scan => scan.Path);
         assignPages.LookupSet(inputs => inputs.Pages)
@@ -85,7 +86,9 @@ public sealed class PipelineRules
                 (page, content) => content.Page == page.Key,
                 match => match.BlockedIfUnmatched());
         assignPages.LookupSet(inputs => inputs.Students)
-            .InvalidatedWhenAnyOfTheseChange(student => new { student.Name, student.TitleRu });
+            .InvalidatedWhenAnyOfTheseChange(student => student.Name);
+        assignPages.LookupSet(inputs => inputs.ThesisOwners)
+            .InvalidatedWhenAnyOfTheseChange(owner => new { owner.Student, owner.NameRu });
         AssignPages = assignPages;
 
         var readThesis = facts.Rule<ReadThesisInputs>()
@@ -98,7 +101,7 @@ public sealed class PipelineRules
             .ProducingOptional<ThesisOwner>()
             .Create("assign thesis", version: 1);
         assignThesis.Anchor(inputs => inputs.Front)
-            .InvalidatedWhenAnyOfTheseChange(front => front.Name);
+            .InvalidatedWhenAnyOfTheseChange(front => new { front.NameRo, front.NameRu });
         assignThesis.LookupSet(inputs => inputs.Students)
             .InvalidatedWhenAnyOfTheseChange(student => student.Name);
         AssignThesis = assignThesis;

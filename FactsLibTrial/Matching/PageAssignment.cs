@@ -6,15 +6,27 @@ namespace FactsLibTrial.Matching;
 public static class PageAssignment
 {
     /// <summary>
-    /// A form without a name is of the student before it, unless they already have such a form. Then
-    /// it is of the next one. A form whose name does not fit one student clearly is left out.
+    /// If the names in the scan fit only one student, all its forms are theirs, like in the old code.
+    /// Otherwise a form without a name is of the student before it, unless they already have such a
+    /// form. Then it is of the next one. A form whose name does not fit one student clearly is left
+    /// out.
     /// </summary>
     /// <param name="pages">In the order of the scan.</param>
     public static PageOwner[] Assign(PageContent[] pages, StudentMatcher matcher)
     {
         var named = pages
-            .Select(x => x.Name is null ? null : matcher.Find(name: x.Name, title: x.Title))
+            .Select(x => x.Name is null ? null : matcher.Find(x.Name))
             .ToArray();
+        if (named.OfType<Guid>().Distinct().ToArray() is [var onlyStudent])
+        {
+            return
+            [
+                .. pages
+                    .Where(x => x.Kind != FormKind.None)
+                    .Select(x => new PageOwner(x.Page, onlyStudent)),
+            ];
+        }
+
         var taken = new HashSet<(Guid Student, FormKind Kind)>();
         foreach (var (page, student) in pages.Zip(named))
         {

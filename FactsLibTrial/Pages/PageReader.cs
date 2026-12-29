@@ -4,14 +4,11 @@ using FactsLibTrial.Pipeline;
 
 namespace FactsLibTrial.Pages;
 
-public readonly record struct ReadContent(
-    FormKind Kind,
-    string? Name,
-    string? Title);
+public readonly record struct ReadContent(FormKind Kind, string? Name);
 
 /// <summary>
-/// Finds out which form a text is from, whose it is and the title of the thesis. The phrases and
-/// scores are those of the old code, for the forms that the mock cohort has.
+/// Finds out which form a text is from and whose it is. The phrases and scores are those of the old
+/// code, for the forms that the mock cohort has.
 /// </summary>
 public static partial class PageReader
 {
@@ -61,25 +58,16 @@ public static partial class PageReader
             .Where(x => x.Length != 0)
             .ToArray();
         var kind = FindKind(string.Join(' ', lines));
-        var (name, title) = kind switch
+        var name = kind switch
         {
-            FormKind.None => (null, null),
+            FormKind.None => null,
             FormKind.TitlePageRo or FormKind.TitlePageRu => ReadTitlePage(lines),
-            FormKind.Aviz => (
-                Name: FindAfter(lines, AvizNameRegex),
-                Title: ReadTitle(lines, AvizTitleRegex, end: AvizNameRegex)),
-            FormKind.Formular => (
-                Name: FindAfter(lines, FormularNameRegex),
-                Title: ReadTitle(lines, FormularTitleRegex, end: FormularTitleEndRegex)),
-            FormKind.Declaration => (
-                Name: FindAfter(lines, DeclarationNameRegex),
-                Title: ReadTitle(lines, DeclarationTitleRegex, end: DeclarationTitleEndRegex)),
+            FormKind.Aviz => FindAfter(lines, AvizNameRegex),
+            FormKind.Formular => FindAfter(lines, FormularNameRegex),
+            FormKind.Declaration => FindAfter(lines, DeclarationNameRegex),
             _ => throw new InvalidOperationException($"Unexpected kind {kind}."),
         };
-        return new(
-            Kind: kind,
-            Name: CleanName(name),
-            Title: CleanTitle(title));
+        return new(Kind: kind, Name: CleanName(name));
     }
 
     private static FormKind FindKind(string text)
@@ -94,18 +82,11 @@ public static partial class PageReader
         return best.Score >= MinScore ? best.Kind : FormKind.None;
     }
 
-    /// <summary>The name is under the department, and the title is between it and the program.</summary>
-    private static (string? Name, string? Title) ReadTitlePage(string[] lines)
+    /// <summary>The name is under the department.</summary>
+    private static string? ReadTitlePage(string[] lines)
     {
         var department = Array.FindIndex(lines, DepartmentRegex.IsMatch);
-        var program = Array.FindIndex(lines, ProgramCodeRegex.IsMatch);
-        if (department == -1 || program <= department + 1)
-        {
-            return (null, null);
-        }
-        return (
-            Name: lines[department + 1],
-            Title: string.Join(' ', lines[(department + 2)..program]));
+        return department == -1 ? null : lines.ElementAtOrDefault(department + 1);
     }
 
     private static string? FindAfter(string[] lines, Regex label)
@@ -114,20 +95,6 @@ public static partial class PageReader
             .Select(x => label.Match(x))
             .FirstOrDefault(x => x.Success)
             ?.Groups["value"].Value;
-    }
-
-    /// <summary>A title can take several lines.</summary>
-    private static string? ReadTitle(string[] lines, Regex start, Regex end)
-    {
-        var first = Array.FindIndex(lines, start.IsMatch);
-        if (first == -1)
-        {
-            return null;
-        }
-        var rest = lines
-            .Skip(first + 1)
-            .TakeWhile(x => !end.IsMatch(x));
-        return string.Join(' ', [start.Match(lines[first]).Groups["value"].Value, .. rest]);
     }
 
     private static string? CleanName(string? name)
@@ -143,12 +110,6 @@ public static partial class PageReader
         return words.Length < 2 ? null : string.Join(' ', words);
     }
 
-    private static string? CleanTitle(string? title)
-    {
-        var clean = title?.Trim(' ', '„', '”', '“', '"', '«', '»', ',', '.', '_');
-        return string.IsNullOrEmpty(clean) ? null : clean;
-    }
-
     [GeneratedRegex(@"\s+")]
     private static partial Regex WhitespaceRegex { get; }
 
@@ -158,30 +119,12 @@ public static partial class PageReader
     [GeneratedRegex(@"^(DEPARTAMENTUL|ДЕПАРТАМЕНТ)\b")]
     private static partial Regex DepartmentRegex { get; }
 
-    [GeneratedRegex(@"\b\d{4}\.\d\b")]
-    private static partial Regex ProgramCodeRegex { get; }
-
     [GeneratedRegex(@"(studentul|студентом)\s*:?\s*(?<value>.*)$", RegexOptions.IgnoreCase)]
     private static partial Regex AvizNameRegex { get; }
-
-    [GeneratedRegex(@"(pe tema|на тему)\s*:?\s*(?<value>.*)$", RegexOptions.IgnoreCase)]
-    private static partial Regex AvizTitleRegex { get; }
 
     [GeneratedRegex(@"Autorul tezei\S*\s*(?<value>.*)$", RegexOptions.IgnoreCase)]
     private static partial Regex FormularNameRegex { get; }
 
-    [GeneratedRegex(@"Titlul tezei\S*\s*(?<value>.*)$", RegexOptions.IgnoreCase)]
-    private static partial Regex FormularTitleRegex { get; }
-
-    [GeneratedRegex(@"^(Conduc|Data raportului)", RegexOptions.IgnoreCase)]
-    private static partial Regex FormularTitleEndRegex { get; }
-
     [GeneratedRegex(@"Subsemnat\w*(\(\w*\))?\s*(?<value>.*?),?\s*autor\b", RegexOptions.IgnoreCase)]
     private static partial Regex DeclarationNameRegex { get; }
-
-    [GeneratedRegex(@"\btitlul\s*(?<value>.*)$", RegexOptions.IgnoreCase)]
-    private static partial Regex DeclarationTitleRegex { get; }
-
-    [GeneratedRegex(@"\bdeclar\b", RegexOptions.IgnoreCase)]
-    private static partial Regex DeclarationTitleEndRegex { get; }
 }
