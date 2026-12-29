@@ -81,6 +81,12 @@ public sealed record Manifest
         IReadOnlyList<PageReference> Declaration,
         IReadOnlyList<string> Missing);
 
+    public static Manifest FromJson(ReadOnlySpan<byte> json)
+    {
+        return JsonSerializer.Deserialize<Manifest>(json, JsonOptions)
+            ?? throw new JsonException("The manifest is null.");
+    }
+
     public byte[] ToJson()
     {
         return [.. JsonSerializer.SerializeToUtf8Bytes(this, JsonOptions), (byte) '\n'];
