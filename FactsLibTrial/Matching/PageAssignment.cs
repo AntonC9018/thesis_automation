@@ -2,16 +2,14 @@ using FactsLibTrial.Pipeline;
 
 namespace FactsLibTrial.Matching;
 
-/// <summary>Decides whose the pages of one scan are.</summary>
 public static class PageAssignment
 {
     /// <summary>
-    /// If the names in the scan fit only one student, all its forms are theirs, like in the old code.
+    /// If the names in the scan fit only one student, all its forms are theirs.
     /// Otherwise a form without a name is of the student before it, unless they already have such a
     /// form. Then it is of the next one. A form whose name does not fit one student clearly is left
     /// out.
     /// </summary>
-    /// <param name="pages">In the order of the scan.</param>
     public static PageOwner[] Assign(PageContent[] pages, StudentMatcher matcher)
     {
         var named = pages

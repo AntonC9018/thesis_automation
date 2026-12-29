@@ -235,7 +235,7 @@ public sealed class PipelineJobs(PipelineRules _rules, RunLog _log)
         job.Complete(new(completeness, new Package(student.Id, await zip.Complete(cancellationToken))));
     }
 
-    /// <summary>Replaces the title pages and the declaration of the thesis by the signed ones (ADR 0004).</summary>
+    /// <summary>The signed pages replace the ones in the PDF (ADR 0004).</summary>
     private static byte[] PackThesis(
         Stream pdf,
         Dictionary<FormKind, byte[]> images,
@@ -276,7 +276,7 @@ public sealed class PipelineJobs(PipelineRules _rules, RunLog _log)
         byte[] content,
         CancellationToken cancellationToken)
     {
-        // Images do not get smaller.
+        // JPEGs do not get smaller.
         var entry = archive.CreateEntry(name, CompressionLevel.NoCompression);
         entry.LastWriteTime = ZipTime;
         await using var stream = await entry.OpenAsync(cancellationToken);

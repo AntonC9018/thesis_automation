@@ -5,13 +5,12 @@ namespace FactsLibTrial.Pages;
 
 public sealed class TesseractException(string message) : Exception(message);
 
-/// <summary>Runs the installed `tesseract`, which needs the models ron, rus, eng and osd.</summary>
 public static partial class Tesseract
 {
-    /// <summary>Below this, Tesseract is guessing the orientation. The old code has the same limit.</summary>
+    /// <summary>Below this, Tesseract is guessing.</summary>
     private const double MinOrientationConfidence = 1;
 
-    /// <summary>Returns by how many degrees to turn the image clockwise so that it can be read.</summary>
+    /// <summary>Returns how many degrees clockwise the image has to be turned.</summary>
     public static async Task<int> FindRotation(byte[] image, int dpi, CancellationToken cancellationToken)
     {
         var result = await Run(image, dpi, language: "osd", pageSegmentationMode: "0", cancellationToken);

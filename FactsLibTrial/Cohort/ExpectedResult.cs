@@ -3,10 +3,8 @@ using MockCohort;
 
 namespace FactsLibTrial.Cohort;
 
-/// <summary>Compares the facts with what the generator says is on each page.</summary>
 public static class ExpectedResult
 {
-    /// <summary>Returns a line for each difference.</summary>
     public static async Task<string[]> FindDifferences(
         Database database,
         Manifest manifest,

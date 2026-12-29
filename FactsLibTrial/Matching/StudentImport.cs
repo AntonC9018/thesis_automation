@@ -3,7 +3,6 @@ using FactsLibTrial.Pipeline;
 
 namespace FactsLibTrial.Matching;
 
-/// <summary>One line of the list of theses, without the id that the app gives to the student.</summary>
 public readonly record struct StudentRow(
     string Name,
     string Group,
@@ -11,7 +10,6 @@ public readonly record struct StudentRow(
     string TitleRo,
     string TitleRu);
 
-/// <param name="Students">All rows with their ids, new or old.</param>
 /// <param name="Ambiguous">New students who may be one of the current ones, for the user to see.</param>
 public readonly record struct StudentImportResult(
     Student[] Students,

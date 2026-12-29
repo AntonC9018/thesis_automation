@@ -25,7 +25,6 @@ public static class TextForm
         return string.Concat(letters).Trim();
     }
 
-    /// <summary>Upper case without diacritics.</summary>
     public static string ToComparable(string text)
     {
         var letters = text

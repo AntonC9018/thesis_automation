@@ -4,7 +4,6 @@ using MockCohort.Plan;
 
 namespace FactsLibTrial.Cohort;
 
-/// <summary>A cohort that `MockCohort` generated.</summary>
 public sealed class CohortFolder
 {
     private readonly string _path;

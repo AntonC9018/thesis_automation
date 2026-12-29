@@ -6,43 +6,33 @@ namespace FactsLibTrial.Pages;
 
 public readonly record struct ReadContent(FormKind Kind, string? Name);
 
-/// <summary>
-/// Finds out which form a text is from and whose it is. The phrases and scores are those of the old
-/// code, for the forms that the mock cohort has.
-/// </summary>
 public static partial class PageReader
 {
-    private const int MinScore = 50;
+    private readonly record struct FormMark(FormKind Kind, string Text);
 
-    private readonly record struct Phrase(FormKind Kind, int Score, string Text);
-
-    private static readonly Phrase[] Phrases =
+    // Each form has several, since OCR can misread a letter in any of them.
+    private static readonly FormMark[] FormMarks =
     [
-        new(FormKind.Declaration, Score: 55, "DECLARATIE PRIVIND CONTRIBUTIA"),
-        new(FormKind.Declaration, Score: 30, "UTILIZAREA INSTRUMENTELOR DE INTELIGEN"),
-        new(FormKind.Declaration, Score: 25, "SUBSEMNAT"),
-        new(FormKind.Declaration, Score: 15, "DECLAR PE PROPRIA"),
-        new(FormKind.Formular, Score: 55, "FORMULAR DE EVALUARE A ORIGINALIT"),
-        new(FormKind.Formular, Score: 45, "VERIFICAREA ANTIPLAGIAT"),
-        new(FormKind.Formular, Score: 35, "INDICATORII DIN RAPORTUL DE SIMILITUDINE"),
-        new(FormKind.Formular, Score: 20, "AUTORUL TEZEI"),
-        new(FormKind.Aviz, Score: 50, "AVIZ"),
-        new(FormKind.Aviz, Score: 50, "ОТЗЫВ РУКОВОДИТЕЛЯ"),
-        new(FormKind.Aviz, Score: 25, "STUDENT"),
-        new(FormKind.Aviz, Score: 25, "СТУДЕНТ"),
-        new(FormKind.TitlePageRo, Score: 25, "UNIVERSITATEA DE STAT"),
-        new(FormKind.TitlePageRo, Score: 20, "FACULTATEA DE MATEMATIC"),
-        new(FormKind.TitlePageRo, Score: 15, "DEPARTAMENT"),
-        new(FormKind.TitlePageRo, Score: 15, "LICENT"),
-        new(FormKind.TitlePageRo, Score: 15, "MASTER"),
-        new(FormKind.TitlePageRu, Score: 25, "ГОСУДАРСТВЕННЫИ УНИВЕРСИТЕТ"),
-        new(FormKind.TitlePageRu, Score: 20, "ФАКУЛЬТЕТ МАТЕМАТИКИ"),
-        new(FormKind.TitlePageRu, Score: 15, "ДЕПАРТАМЕНТ"),
-        new(FormKind.TitlePageRu, Score: 15, "РАБОТА"),
+        new(FormKind.Declaration, "DECLARATIE PRIVIND CONTRIBUTIA"),
+        new(FormKind.Declaration, "SUBSEMNATUL"),
+        new(FormKind.Declaration, "DECLAR PE PROPRIA RASPUNDERE"),
+        new(FormKind.Formular, "FORMULAR DE EVALUARE"),
+        new(FormKind.Formular, "VERIFICAREA ANTIPLAGIAT"),
+        new(FormKind.Formular, "RAPORTUL DE SIMILITUDINE"),
+        new(FormKind.Aviz, "AVIZ LA TEZA"),
+        new(FormKind.Aviz, "ELABORATA DE STUDENTUL"),
+        new(FormKind.Aviz, "NOTA PROPUSA"),
+        new(FormKind.Aviz, "ОТЗЫВ РУКОВОДИТЕЛЯ"),
+        new(FormKind.Aviz, "РАЗРАБОТАННОИ СТУДЕНТОМ"),
+        new(FormKind.Aviz, "ПРЕДЛАГАЕМАЯ ОЦЕНКА"),
+        new(FormKind.TitlePageRo, "UNIVERSITATEA DE STAT"),
+        new(FormKind.TitlePageRo, "FACULTATEA DE MATEMATICA"),
+        new(FormKind.TitlePageRo, "DEPARTAMENTUL INFORMATICA"),
+        new(FormKind.TitlePageRu, "ГОСУДАРСТВЕННЫИ УНИВЕРСИТЕТ"),
+        new(FormKind.TitlePageRu, "ФАКУЛЬТЕТ МАТЕМАТИКИ"),
+        new(FormKind.TitlePageRu, "ДЕПАРТАМЕНТ ИНФОРМАТИКИ"),
     ];
 
-    /// <param name="textRo">What the model for Romanian reads.</param>
-    /// <param name="textRu">What the model for Russian reads.</param>
     public static ReadContent Read(string textRo, string textRu)
     {
         var letterCount = textRu.Count(char.IsLetter);
@@ -61,7 +51,7 @@ public static partial class PageReader
         var name = kind switch
         {
             FormKind.None => null,
-            FormKind.TitlePageRo or FormKind.TitlePageRu => ReadTitlePage(lines),
+            FormKind.TitlePageRo or FormKind.TitlePageRu => FindUnderDepartment(lines),
             FormKind.Aviz => FindAfter(lines, AvizNameRegex),
             FormKind.Formular => FindAfter(lines, FormularNameRegex),
             FormKind.Declaration => FindAfter(lines, DeclarationNameRegex),
@@ -73,17 +63,12 @@ public static partial class PageReader
     private static FormKind FindKind(string text)
     {
         var upper = TextForm.ToComparable(text);
-        var best = Phrases
-            .Where(x => upper.Contains(x.Text, StringComparison.Ordinal))
-            .GroupBy(x => x.Kind)
-            .Select(x => (Kind: x.Key, Score: x.Sum(y => y.Score)))
-            .DefaultIfEmpty()
-            .MaxBy(x => x.Score);
-        return best.Score >= MinScore ? best.Kind : FormKind.None;
+        return FormMarks
+            .FirstOrDefault(x => upper.Contains(x.Text, StringComparison.Ordinal))
+            .Kind;
     }
 
-    /// <summary>The name is under the department.</summary>
-    private static string? ReadTitlePage(string[] lines)
+    private static string? FindUnderDepartment(string[] lines)
     {
         var department = Array.FindIndex(lines, DepartmentRegex.IsMatch);
         return department == -1 ? null : lines.ElementAtOrDefault(department + 1);

@@ -8,7 +8,6 @@ namespace FactsLibTrial.Pages;
 
 public sealed class UnsupportedScanException(string message) : Exception(message);
 
-/// <param name="Content">A JPEG.</param>
 public readonly record struct PageImage(
     int Number,
     byte[] Content,
@@ -19,7 +18,6 @@ public static class PdfFiles
     private const int PointsPerInch = 72;
     private const int JpegQuality = 90;
 
-    /// <summary>Returns the image that each page of a scan consists of.</summary>
     public static IEnumerable<PageImage> ReadScan(Stream pdf)
     {
         using var document = PdfDocument.Open(pdf);
@@ -79,10 +77,7 @@ public static class PdfFiles
         return string.Join('\n', lines);
     }
 
-    /// <summary>Makes a PDF of images, and of pages of another PDF between the first and the last ones.</summary>
-    /// <param name="before">JPEGs.</param>
     /// <param name="pages">The pages to copy from <paramref name="source" />, counted from 1.</param>
-    /// <param name="after">JPEGs.</param>
     public static byte[] Combine(
         IEnumerable<byte[]> before,
         Stream source,

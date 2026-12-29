@@ -38,6 +38,6 @@ the end. Both exit with 1 when something differs from the expected result.
   title from it. Improving the reading never repeats the OCR.
 - **Nothing that is undecided got an answer here.** Theses without a student are left out of the
   import. Two theses of one student make `pack` fail for that student only.
-- **Text and matching** follow `zip_package_utility`: a Russian name is known from the title pages of
-  the student's thesis PDF, and a scan in which only one student is recognized is all theirs.
+- **Russian names** come from the title pages of the thesis PDFs, since the list has none. A scan in
+  which only one student is recognized is all theirs.
 - **Students come from `cohort.json`**, not from the workbook.

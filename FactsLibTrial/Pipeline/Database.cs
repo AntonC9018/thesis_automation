@@ -12,7 +12,6 @@ public readonly record struct DatabasePaths(
     public string Packages => Path.Combine(Work, "packages");
 }
 
-/// <summary>The facts of one year, and what the app does with them.</summary>
 public sealed class Database : IAsyncDisposable
 {
     private readonly DatabasePaths _paths;
@@ -42,7 +41,6 @@ public sealed class Database : IAsyncDisposable
         var rules = new PipelineRules(facts);
         var handlers = new OpenHandlers
         {
-            // The trial starts again instead of keeping old databases.
             OnMigrationNeeded = (_, _) => throw new InvalidOperationException(
                 $"Delete '{paths.Work}', since the declarations changed."),
             OnFilesFolderMissing = (files, _) => throw new InvalidOperationException(
@@ -75,7 +73,7 @@ public sealed class Database : IAsyncDisposable
         return new(paths, rules, engine, partition);
     }
 
-    /// <summary>Records the list and the files in the folders. Returns students the user should look at.</summary>
+    /// <summary>Returns the students that the user should look at.</summary>
     public async Task<Student[]> Import(StudentRow[] rows, CancellationToken cancellationToken)
     {
         var current = await ReadCurrent<Student>(cancellationToken);
@@ -119,7 +117,6 @@ public sealed class Database : IAsyncDisposable
         await run.Finish(cancellationToken);
     }
 
-    /// <summary>Returns a line for each file in the folder of the ZIPs that changed or needs the user.</summary>
     public async Task<string[]> Publish(CancellationToken cancellationToken)
     {
         using var result = await _year.Publish(_rules.Packages, new PublishOptions(), cancellationToken);
